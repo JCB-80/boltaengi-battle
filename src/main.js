@@ -461,12 +461,41 @@ function syncHud(state) {
     }
 
     const curShell = SHELLS[refActor.selectedShell] || SHELLS.ACORN_SPLIT;
+    const curLv = typeof engine.getWeaponLevel === 'function' ? engine.getWeaponLevel(curShell.id) : 1;
     ui.shellDescText.textContent = refActor.useUltimate
       ? `🔥 ${refActor.spec.ultimateName}`
-      : curShell.name;
+      : `${curShell.name} Lv.${curLv}`;
 
     for (const btn of ui.shellBtns) {
       btn.classList.toggle('active', !refActor.useUltimate && btn.dataset.shell === refActor.selectedShell);
+      const sId = btn.dataset.shell;
+      const subEl = btn.querySelector('.shell-sub');
+      if (subEl && sId && SHELLS[sId] && typeof engine.getWeaponLevel === 'function') {
+        const lv = engine.getWeaponLevel(sId);
+        if (sId === 'MEGA_MOCHI_NUKE') {
+          const ammo = refActor.nukeAmmo === undefined ? 1 : refActor.nukeAmmo;
+          subEl.textContent = `Lv.${lv} · 잔탄 ${ammo}발`;
+          btn.style.opacity = ammo > 0 ? '1' : '0.45';
+        } else {
+          subEl.textContent = `Lv.${lv} · ${SHELLS[sId].badge.split(' ')[0]}`;
+        }
+      }
+    }
+
+    const coinLbl = document.getElementById('weaponCoinLabel');
+    const upgBtn = document.getElementById('weaponUpgradeBtn');
+    if (coinLbl && upgBtn && typeof engine.getWeaponUpgradeCost === 'function') {
+      const cost = engine.getWeaponUpgradeCost(curShell.id);
+      coinLbl.textContent = `🪙 ${engine.weaponCoins || 0} 코인`;
+      if (cost <= 0) {
+        upgBtn.textContent = `👑 Lv.5 MAX`;
+        upgBtn.disabled = true;
+        upgBtn.style.opacity = '0.55';
+      } else {
+        upgBtn.textContent = `⬆️ Lv.${curLv}→${curLv + 1} 강화 (${cost}🪙)`;
+        upgBtn.disabled = (engine.weaponCoins || 0) < cost;
+        upgBtn.style.opacity = upgBtn.disabled ? '0.5' : '1';
+      }
     }
 
     for (const btn of ui.skillBtns) {
@@ -484,6 +513,13 @@ function syncHud(state) {
 ui.shellCycleBtn?.addEventListener('click', (e) => {
   e.stopPropagation();
   ui.shellPopover?.classList.toggle('hidden');
+});
+
+document.getElementById('weaponUpgradeBtn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const actor = engine.activeActor || engine.carts?.[0];
+  if (!actor || typeof engine.upgradeWeapon !== 'function') return;
+  engine.upgradeWeapon(actor.selectedShell || 'ACORN_SPLIT');
 });
 for (const btn of ui.shellBtns) {
   btn.addEventListener('click', () => {

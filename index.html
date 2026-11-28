@@ -388,7 +388,7 @@
             <span class="shell-arrow">▲</span>
           </button>
           <div id="shellPopover" class="shell-popover hidden" role="radiogroup" aria-label="볼살 구슬 및 스킬 선택">
-            <div class="shell-popover-row">
+            <div class="shell-popover-row" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
               <button type="button" class="shell-btn active" data-shell="ACORN_SPLIT">
                 <span class="shell-title">도토리 팝볼</span>
                 <span class="shell-sub">3갈래</span>
@@ -401,11 +401,31 @@
                 <span class="shell-title">탱탱 치즈볼</span>
                 <span class="shell-sub">도탄</span>
               </button>
+              <button type="button" class="shell-btn" data-shell="VOLLEY_BARRAGE">
+                <span class="shell-title">🍓 융단폭격</span>
+                <span class="shell-sub">5연발</span>
+              </button>
+              <button type="button" class="shell-btn" data-shell="CARAMEL_SPLITTER">
+                <span class="shell-title">🍮 클러스터</span>
+                <span class="shell-sub">착탄5분열</span>
+              </button>
+              <button type="button" class="shell-btn" data-shell="SKY_LASER_BEAM">
+                <span class="shell-title">⚡ 궤도포격</span>
+                <span class="shell-sub">하늘3연타</span>
+              </button>
+              <button type="button" class="shell-btn" data-shell="MEGA_MOCHI_NUKE" style="grid-column:span 3;border-color:rgba(239,68,68,0.65);background:linear-gradient(135deg,rgba(185,28,28,0.45),rgba(124,45,18,0.55))">
+                <span class="shell-title">💥 메가 모찌 핵탄</span>
+                <span class="shell-sub">초대형 크레이터 · 1발 한정 (보급 시 충전)</span>
+              </button>
             </div>
             <div class="skill-strip" role="group" aria-label="캐릭터 스킬 모드">
               <button type="button" class="skill-chip active" data-skill-slot="0" data-skill="NORMAL">일반 사격</button>
               <button id="charSkillBtn1" type="button" class="skill-chip" data-skill-slot="1" data-skill="TORI_SMASH">🌰 강타</button>
               <button id="charSkillBtn2" type="button" class="skill-chip" data-skill-slot="2" data-skill="TORI_DOUBLE">⚡ 2연발</button>
+            </div>
+            <div id="weaponUpgradeBar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding:6px 10px;border-radius:10px;background:rgba(15,23,42,0.82);border:1px solid rgba(250,204,21,0.35);font-size:11px;color:#fef3c7">
+              <span id="weaponCoinLabel" style="font-weight:800">🪙 300 코인</span>
+              <button id="weaponUpgradeBtn" type="button" style="padding:4px 10px;border-radius:8px;border:1px solid #facc15;background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;font-weight:900;font-size:11px;cursor:pointer">⬆️ 현재 구슬 강화 (100🪙)</button>
             </div>
           </div>
         </div>

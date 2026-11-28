@@ -81,6 +81,12 @@ export class GameEngine {
 
     // 계급(레벨) & 외형 꾸미기 (성능 차이 0% — 순수 명예/코스메틱)
     this.playerXp = Number(localStorage.getItem('puffpuff_xp') || '0');
+    this.weaponCoins = Number(localStorage.getItem('boltaengi_coins') || '300');
+    try {
+      this.weaponLevels = JSON.parse(localStorage.getItem('boltaengi_weapon_levels') || '{}');
+    } catch {
+      this.weaponLevels = {};
+    }
     this.cosmeticEnabled = localStorage.getItem('puffpuff_cosmetic') !== 'off';
 
     // 드래그 조준 상태
@@ -326,8 +332,36 @@ export class GameEngine {
     return { current: cur, next, xp: this.playerXp };
   }
 
+  getWeaponLevel(shellId) {
+    return Math.max(1, Math.min(5, Number(this.weaponLevels?.[shellId] || 1)));
+  }
+
+  getWeaponUpgradeCost(shellId) {
+    const lv = this.getWeaponLevel(shellId);
+    return lv >= 5 ? 0 : lv * 100;
+  }
+
+  upgradeWeapon(shellId) {
+    const lv = this.getWeaponLevel(shellId);
+    const cost = this.getWeaponUpgradeCost(shellId);
+    if (lv >= 5 || (this.weaponCoins || 0) < cost) return false;
+    this.weaponCoins -= cost;
+    this.weaponLevels[shellId] = lv + 1;
+    localStorage.setItem('boltaengi_coins', String(this.weaponCoins));
+    localStorage.setItem('boltaengi_weapon_levels', JSON.stringify(this.weaponLevels));
+    this.audio.playSkillCharge();
+    if (this.activeActor) {
+      this.spawnFloatingText(this.activeActor.x, this.activeActor.y - 78, `⬆️ ${SHELLS[shellId]?.name || ''} Lv.${lv + 1} 강화 완료!!`, '#FDE047', 20);
+    }
+    this.notifyHud();
+    return true;
+  }
+
   grantXp(amount, reason = '') {
     if (amount <= 0) return;
+    const coinBonus = Math.max(20, Math.round(amount * 2));
+    this.weaponCoins = (this.weaponCoins || 0) + coinBonus;
+    localStorage.setItem('boltaengi_coins', String(this.weaponCoins));
     const prevLv = this.getRankInfo().current.level;
     this.playerXp += amount;
     localStorage.setItem('puffpuff_xp', String(this.playerXp));
@@ -534,6 +568,22 @@ export class GameEngine {
     const skillSpec = SKILL_MODES[actor.skillMode] || SKILL_MODES.NORMAL;
     const isUltimate = actor.useUltimate && actor.ultGauge >= 100;
 
+    // Reset turn multi-hit damage tracker (Tank Stars-style total combo banner!)
+    this.turnTotalDamage = 0;
+    this.turnHitCount = 0;
+
+    // Enforce 1-per-match Mega Mochi Nuke ammo (replenished by Sky Supply Box!)
+    if (!isUltimate && shellSpec.limitedAmmo) {
+      if (actor.nukeAmmo === undefined) actor.nukeAmmo = shellSpec.limitedAmmo;
+      if (actor.nukeAmmo <= 0) {
+        this.spawnFloatingText(actor.x, actor.y - 72, '💥 핵탄 소진! (하늘 보급으로 충전)', '#FCA5A5', 17);
+        actor.selectedShell = 'ACORN_SPLIT';
+        this.notifyHud();
+        return false;
+      }
+      actor.nukeAmmo--;
+    }
+
     // 이전 턴 영점 기억 저장
     actor.lastElevation = actor.aimElevation;
     actor.lastPower = actor.aimPower;
@@ -550,6 +600,8 @@ export class GameEngine {
       actor.useUltimate = false;
       actor.skillMode = 'NORMAL';
       this.spawnFloatingText(actor.x, actor.y - 84, `🔥 ${actor.spec.ultimateName}!`, '#F97316', 21);
+    } else if (shellSpec.isNuke) {
+      this.spawnFloatingText(actor.x, actor.y - 86, '☢️ 메가 모찌 핵탄 발사!!', '#FDE047', 23);
     } else if (skillSpec.id !== 'NORMAL') {
       this.spawnFloatingText(actor.x, actor.y - 80, `💥 ${skillSpec.name}!`, skillSpec.color, 19);
     }
@@ -558,14 +610,28 @@ export class GameEngine {
     const hadPowerUp = actor.powerUpTurns > 0;
     this.spawnSingleShot(actor, shellSpec, skillSpec, isUltimate, 0, hadPowerUp);
 
-    // 더블 스냅(2연발)일 경우 14프레임 뒤 후속탄 예약
-    if (!isUltimate && skillSpec.shots === 2) {
+    // Tank Stars-style 5-shot Volley Barrage fan!
+    if (!isUltimate && shellSpec.volleyCount > 1) {
+      const offsets = [-6, -3, 3, 6];
+      for (let vi = 0; vi < Math.min(offsets.length, shellSpec.volleyCount - 1); vi++) {
+        this.pendingFollowUpShots.push({
+          delayFrames: (vi + 1) * 7,
+          actor,
+          shellSpec,
+          skillSpec,
+          hadPowerUp,
+          powerOffset: offsets[vi],
+        });
+      }
+    } else if (!isUltimate && skillSpec.shots === 2) {
+      // 더블 스냅(2연발)일 경우 14프레임 뒤 후속탄 예약
       this.pendingFollowUpShots.push({
         delayFrames: 14,
         actor,
         shellSpec,
         skillSpec,
         hadPowerUp,
+        powerOffset: 0,
       });
     }
 
@@ -597,8 +663,12 @@ export class GameEngine {
       isUltimate ||
       hadPowerUp ||
       ['POWER_BOOST', 'AQUA_DIG', 'MAGNET_PULL', 'BUBBLE_LIFT'].includes(skillSpec.effectId);
-    const dmgMult = hadPowerUp ? 1.5 : 1.0;
-    const radMult = hadPowerUp ? 1.4 : 1.0;
+    // Tank Stars-style Weapon Card Upgrade Multiplier (Lv.1 -> Lv.5: +8% dmg & +5% radius per level)
+    const wLv = actor.isPlayer ? this.getWeaponLevel(shellSpec.id) : 1;
+    const lvDmgMult = 1 + (wLv - 1) * 0.08;
+    const lvRadMult = 1 + (wLv - 1) * 0.05;
+    const dmgMult = (hadPowerUp ? 1.5 : 1.0) * lvDmgMult;
+    const radMult = (hadPowerUp ? 1.4 : 1.0) * lvRadMult;
     const dmg = Math.round((isUltimate ? 54 : shellSpec.damage * skillSpec.damageMult) * dmgMult);
     const radius = Math.round((isUltimate ? 68 : shellSpec.craterRadius * skillSpec.radiusMult) * radMult);
 
@@ -741,6 +811,10 @@ export class GameEngine {
         const ratio = Math.max(0.24, 1 - dist / (dmgRadius + 12));
         const finalDmg = Math.max(5, Math.round(damage * ratio));
         cart.takeDamage(finalDmg);
+        if (this.activeActor && cart.team !== this.activeActor.team) {
+          this.turnTotalDamage = (this.turnTotalDamage || 0) + finalDmg;
+          this.turnHitCount = (this.turnHitCount || 0) + 1;
+        }
 
         const ang = Math.atan2(cart.y - 16 - cy, cart.x - cx);
         if (skillEffect === 'MAGNET_PULL') {
@@ -1126,7 +1200,7 @@ export class GameEngine {
       if (item.delayFrames <= 0) {
         this.pendingFollowUpShots.splice(i, 1);
         if (item.actor.alive) {
-          this.spawnSingleShot(item.actor, item.shellSpec, item.skillSpec, false, 3, item.hadPowerUp);
+          this.spawnSingleShot(item.actor, item.shellSpec, item.skillSpec, false, item.powerOffset ?? 3, item.hadPowerUp);
         }
       }
     }
@@ -1494,31 +1568,85 @@ export class GameEngine {
           this.spawnFloatingText(
             this.skyBox.x,
             this.skyBox.y - 24,
-            '🎁 하늘 보급 명중! 다음 1턴 성능 UP! (+50%)',
+            '🎁 하늘 보급 명중! 다음 턴 +50% & 💥핵탄 +1 충전!',
             '#FDE047',
             21
           );
+          if (this.activeActor) {
+            this.activeActor.nukeAmmo = Math.min(2, (this.activeActor.nukeAmmo ?? 1) + 1);
+          }
           this.notifyHud();
         },
         onDetonate: (p, x, y, directHit) => {
-          if (directHit || p.isUltimate) {
+          const isNuke = !!p.spec?.isNuke;
+          if (directHit || p.isUltimate || isNuke) {
             this.audio.playApplause();
           }
+          const critMult = directHit ? 1.25 : 1.0;
           this.detonateAt(
             x,
             y,
             p.craterRadius,
-            directHit ? Math.round(p.damage * 1.15) : p.damage,
+            Math.round(p.damage * critMult),
             p.spec.blockBonus,
             p.isUltimate ? '#F97316' : p.spec.color,
-            p.isUltimate ? '🔥 궁극기 명중!' : directHit ? '👏 정통 직격!' : null,
+            p.isUltimate ? '🔥 궁극기 명중!' : (isNuke ? '☢️ 메가 모찌 핵폭발!!' : (directHit ? '🎯 정통 직격 CRIT +25%!' : null)),
             {
-              isHeavySkill: p.isHeavySkill,
-              isUltimate: p.isUltimate,
+              isHeavySkill: p.isHeavySkill || isNuke,
+              isUltimate: p.isUltimate || isNuke,
               ultCharId: p.ultCharId,
               skillEffect: p.skillEffect,
             }
           );
+          // Tank Stars-style Caramel Cluster: spawn 5 bouncing secondary bomblets on impact!
+          if (!p.isClusterChild && p.spec?.clusterCount > 0) {
+            this.spawnFloatingText(x, y - 48, '🍮 5갈래 카라멜 클러스터!!', '#F59E0B', 20);
+            const cnt = p.spec.clusterCount;
+            for (let ci = 0; ci < cnt; ci++) {
+              const ang = -Math.PI * 0.85 + (Math.PI * 0.70 * ci) / Math.max(1, cnt - 1);
+              const spd = 4.6 + (ci % 2) * 1.4;
+              const child = new CapsuleProjectile({
+                ownerId: p.ownerId,
+                shellKey: 'CHEESE_BOUNCE',
+                x,
+                y: Math.max(20, y - 10),
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 2.4,
+                overrideDamage: Math.max(10, Math.round(p.damage * 0.58)),
+                overrideRadius: 24,
+                extraBounces: 1,
+                skillEffect: 'NORMAL',
+                isHeavySkill: false,
+                isUltimate: false,
+              });
+              child.isClusterChild = true;
+              this.projectiles.push(child);
+            }
+          }
+          // Tank Stars-style Starlight Orbital Airstrike: drop 3 vertical sky beams onto impact X!
+          if (!p.isAirstrikeChild && p.spec?.airstrikeCount > 0) {
+            this.spawnFloatingText(x, y - 56, '⚡ 스타라이트 3연 궤도 포격!!', '#38BDF8', 22);
+            const offsets = [-48, 0, 48];
+            offsets.forEach((dx, idx) => {
+              const bx = Math.max(40, Math.min(WORLD.WIDTH - 40, x + dx));
+              const drop = new CapsuleProjectile({
+                ownerId: p.ownerId,
+                shellKey: 'AQUA_DRILL',
+                x: bx,
+                y: -30 - idx * 85,
+                vx: 0,
+                vy: 13.5,
+                overrideDamage: Math.max(16, Math.round(p.damage * 1.35)),
+                overrideRadius: 42,
+                extraBounces: 0,
+                skillEffect: 'POWER_BOOST',
+                isHeavySkill: true,
+                isUltimate: false,
+              });
+              drop.isAirstrikeChild = true;
+              this.projectiles.push(drop);
+            });
+          }
         },
         onBounce: (x, y, isJelly) => {
           this.audio.playBounce();
@@ -1548,6 +1676,13 @@ export class GameEngine {
   }
 
   enterSettlePhase() {
+    if (this.turnTotalDamage >= 35 || this.turnHitCount >= 2) {
+      const tag = this.turnHitCount >= 3 ? `🔥 ${this.turnHitCount}연타 콤보 · 총 ${this.turnTotalDamage} 피해!!` : `💥 총 ${this.turnTotalDamage} 피해!!`;
+      this.spawnFloatingText(WORLD.WIDTH * 0.5, 165, tag, '#FDE047', 25);
+      if (this.activeActor && this.turnHitCount >= 2) {
+        this.activeActor.ultGauge = Math.min(100, (this.activeActor.ultGauge || 0) + this.turnHitCount * 6);
+      }
+    }
     this.phase = 'SETTLE';
     this.settleCounter = 0;
     this.settleElapsed = 0;
