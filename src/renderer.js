@@ -225,29 +225,6 @@ export class GameRenderer {
     ctx.save();
     ctx.clearRect(0, 0, cw, ch);
 
-    // Fill 100% of ANY screen aspect ratio (16:9 ~ 22:9) with seamless biome sky + cloud floor (ZERO side bars!)
-    const pal = BIOMES[state.terrain.currentBiome] || BIOMES.meadow;
-    const fullSky = ctx.createLinearGradient(0, 0, 0, ch);
-    if (state.weather === 'RAIN') {
-      fullSky.addColorStop(0, '#475569');
-      fullSky.addColorStop(0.6, '#94A3B8');
-      fullSky.addColorStop(1, '#CBD5E1');
-    } else {
-      fullSky.addColorStop(0, pal.skyTop || '#38BDF8');
-      fullSky.addColorStop(0.62, pal.skyMid || '#BAE6FD');
-      fullSky.addColorStop(1, pal.skyBottom || '#FEF3C7');
-    }
-    ctx.fillStyle = fullSky;
-    ctx.fillRect(0, 0, cw, ch);
-    // Seamless lower cloud mist band across full width
-    const cloudY = ch * 0.78;
-    const cloudGrad = ctx.createLinearGradient(0, cloudY, 0, ch);
-    cloudGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    cloudGrad.addColorStop(0.45, 'rgba(255,255,255,0.82)');
-    cloudGrad.addColorStop(1, 'rgba(248,250,252,0.98)');
-    ctx.fillStyle = cloudGrad;
-    ctx.fillRect(0, cloudY, cw, ch - cloudY);
-
     // Aspect-preserving uniform scale so 1600x900 battlefield is NEVER stretched or cropped on any phone!
     const scale = Math.min(cw / WORLD.WIDTH, ch / WORLD.HEIGHT);
     const offsetX = (cw - WORLD.WIDTH * scale) * 0.5;
@@ -381,7 +358,7 @@ export class GameRenderer {
       skyGrad.addColorStop(1, pal.skyBot);
     }
     ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+    ctx.fillRect(-1200, -400, WORLD.WIDTH + 2400, WORLD.HEIGHT + 800);
 
     // 원경 파스텔 태양/달 (비 올 땐 구름 뒤에 숨김)
     if (weather !== 'RAIN') {
@@ -1891,27 +1868,27 @@ export class GameRenderer {
   drawCloudSea(ctx, frameCount) {
     const seaY = WORLD.SEA_LEVEL;
 
-    // 뒷단 연보라 구름층
+    // 뒷단 연보라 구름층 (울트라와이드 전 기종 끝까지 연결)
     ctx.fillStyle = 'rgba(224, 231, 255, 0.85)';
     ctx.beginPath();
-    ctx.moveTo(0, WORLD.HEIGHT);
-    for (let x = -20; x <= WORLD.WIDTH + 40; x += 55) {
+    ctx.moveTo(-1200, WORLD.HEIGHT + 400);
+    for (let x = -1100; x <= WORLD.WIDTH + 1100; x += 55) {
       const cy = seaY + 8 + Math.sin(frameCount * 0.03 + x * 0.02) * 5;
       ctx.arc(x, cy, 38, Math.PI, 0, false);
     }
-    ctx.lineTo(WORLD.WIDTH, WORLD.HEIGHT);
+    ctx.lineTo(WORLD.WIDTH + 1200, WORLD.HEIGHT + 400);
     ctx.closePath();
     ctx.fill();
 
-    // 앞단 새하얀 폭신 구름 바다
+    // 앞단 새하얀 폭신 구름 바다 (울트라와이드 전 기종 끝까지 연결)
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.moveTo(0, WORLD.HEIGHT);
-    for (let x = 0; x <= WORLD.WIDTH + 50; x += 48) {
+    ctx.moveTo(-1200, WORLD.HEIGHT + 400);
+    for (let x = -1100; x <= WORLD.WIDTH + 1100; x += 48) {
       const cy = seaY + 22 + Math.cos(frameCount * 0.035 + x * 0.025) * 4;
       ctx.arc(x, cy, 34, Math.PI, 0, false);
     }
-    ctx.lineTo(WORLD.WIDTH, WORLD.HEIGHT);
+    ctx.lineTo(WORLD.WIDTH + 1200, WORLD.HEIGHT + 400);
     ctx.closePath();
     ctx.fill();
   }

@@ -219,7 +219,7 @@ export class GameRenderer3D {
       `,
       depthWrite: false,
     });
-    const skyPlane = new THREE.Mesh(new THREE.PlaneGeometry(110, 62), this.skyMat);
+    const skyPlane = new THREE.Mesh(new THREE.PlaneGeometry(360, 140), this.skyMat);
     skyPlane.position.set(0, 0, -26);
     this.scene.add(skyPlane);
 
@@ -283,7 +283,7 @@ export class GameRenderer3D {
     this.chocoFountain = fountain;
 
     // Cloud Sea Floor at SEA_LEVEL (y = 825) — soft pastel sky-milk mist
-    const seaGeo = new THREE.PlaneGeometry(80, 24);
+    const seaGeo = new THREE.PlaneGeometry(320, 48);
     const seaMat = new THREE.MeshStandardMaterial({
       color: 0xbfe6ff,
       emissive: 0x7cc4fa,
@@ -462,6 +462,7 @@ export class GameRenderer3D {
       this.skyMat.uniforms.uTop.value.set(biome.skyTop || '#60A5FA');
       this.skyMat.uniforms.uMid.value.set(biome.skyMid || '#BAE6FD');
       this.skyMat.uniforms.uBot.value.set(biome.skyBot || '#FEF3C7');
+      this.scene.background.set(biome.skyMid || '#BAE6FD');
       this.terrainDepthMat.color.set(biome.core || '#8b4513');
     }
   }
