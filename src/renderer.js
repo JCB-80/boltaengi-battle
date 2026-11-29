@@ -196,6 +196,17 @@ export class GameRenderer {
 
   render(state) {
     const ctx = this.ctx;
+    // Dynamically match backing resolution to actual device viewport (S22/S24/S25/iPhone/Tablet/Fold)
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 80 && rect.height > 80) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(rect.width * dpr);
+      const targetH = Math.round(rect.height * dpr);
+      if (Math.abs(this.canvas.width - targetW) > 2 || Math.abs(this.canvas.height - targetH) > 2) {
+        this.canvas.width = targetW;
+        this.canvas.height = targetH;
+      }
+    }
     const cw = this.canvas.width;
     const ch = this.canvas.height;
 
@@ -214,10 +225,35 @@ export class GameRenderer {
     ctx.save();
     ctx.clearRect(0, 0, cw, ch);
 
-    // 1600x900 논리 월드를 현재 캔버스 해상도에 맞게 균일 스케일링 (레터박스 없는 꽉 찬 뷰)
-    const scaleX = cw / WORLD.WIDTH;
-    const scaleY = ch / WORLD.HEIGHT;
-    ctx.scale(scaleX, scaleY);
+    // Fill 100% of ANY screen aspect ratio (16:9 ~ 22:9) with seamless biome sky + cloud floor (ZERO side bars!)
+    const pal = BIOMES[state.terrain.currentBiome] || BIOMES.meadow;
+    const fullSky = ctx.createLinearGradient(0, 0, 0, ch);
+    if (state.weather === 'RAIN') {
+      fullSky.addColorStop(0, '#475569');
+      fullSky.addColorStop(0.6, '#94A3B8');
+      fullSky.addColorStop(1, '#CBD5E1');
+    } else {
+      fullSky.addColorStop(0, pal.skyTop || '#38BDF8');
+      fullSky.addColorStop(0.62, pal.skyMid || '#BAE6FD');
+      fullSky.addColorStop(1, pal.skyBottom || '#FEF3C7');
+    }
+    ctx.fillStyle = fullSky;
+    ctx.fillRect(0, 0, cw, ch);
+    // Seamless lower cloud mist band across full width
+    const cloudY = ch * 0.78;
+    const cloudGrad = ctx.createLinearGradient(0, cloudY, 0, ch);
+    cloudGrad.addColorStop(0, 'rgba(255,255,255,0)');
+    cloudGrad.addColorStop(0.45, 'rgba(255,255,255,0.82)');
+    cloudGrad.addColorStop(1, 'rgba(248,250,252,0.98)');
+    ctx.fillStyle = cloudGrad;
+    ctx.fillRect(0, cloudY, cw, ch - cloudY);
+
+    // Aspect-preserving uniform scale so 1600x900 battlefield is NEVER stretched or cropped on any phone!
+    const scale = Math.min(cw / WORLD.WIDTH, ch / WORLD.HEIGHT);
+    const offsetX = (cw - WORLD.WIDTH * scale) * 0.5;
+    const offsetY = (ch - WORLD.HEIGHT * scale) * 0.5;
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
 
     // 발사체 비행 중 투사체를 따라 카메라 앵글 살짝 이동 + 미세 줌
     const activeProj =

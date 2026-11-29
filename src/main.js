@@ -535,9 +535,12 @@ let pointerAnchor = null;
 
 function toWorldCoords(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
+  const scale = Math.min(rect.width / WORLD.WIDTH, rect.height / WORLD.HEIGHT) || 1;
+  const offsetX = (rect.width - WORLD.WIDTH * scale) * 0.5;
+  const offsetY = (rect.height - WORLD.HEIGHT * scale) * 0.5;
   return {
-    x: ((clientX - rect.left) / rect.width) * WORLD.WIDTH,
-    y: ((clientY - rect.top) / rect.height) * WORLD.HEIGHT,
+    x: (clientX - rect.left - offsetX) / scale,
+    y: (clientY - rect.top - offsetY) / scale,
   };
 }
 
@@ -1385,7 +1388,7 @@ function returnToLobby() {
   ui.gameOverModal?.classList.add('hidden');
   ui.onlineRoomStatusBox?.classList.add('hidden');
   ui.partyRoomModal?.classList.add('hidden');
-  window.AndroidBridge?.setOrientation?.('portrait');
+  window.AndroidBridge?.setOrientation?.('landscape');
   ui.gameScreen.classList.add('hidden');
   ui.lobbyScreen.classList.remove('hidden');
   engine.audio.startLobbyBgm();
