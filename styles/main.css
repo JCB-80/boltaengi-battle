@@ -3801,11 +3801,14 @@ html, body {
   overflow: hidden !important;
 }
 
-#gameScreen #gameCanvas {
+#gameScreen #gameCanvas,
+#gameScreen #bakeryWebGLCanvas,
+#gameScreen .canvas-frame canvas {
   position: absolute !important;
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;
+  object-fit: fill !important;
   display: block !important;
 }
 

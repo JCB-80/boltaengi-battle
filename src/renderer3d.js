@@ -130,6 +130,11 @@ export class GameRenderer3D {
     });
 
     this.resize();
+    window.addEventListener('resize', () => this.resize());
+    if (typeof ResizeObserver !== 'undefined' && this.parent) {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.parent);
+    }
   }
 
   _initThree() {
