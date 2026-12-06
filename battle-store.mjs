@@ -381,6 +381,49 @@ export class BattlePersistentStore {
     };
   }
 
+  // Only the authoritative room server calls this method. Legacy progress is
+  // kept intact, but is not presented as a verified multiplayer result.
+  recordVerifiedMatch({ matchKey, participants, winnerSlot }) {
+    const key = sanitizeText(matchKey, 96);
+    if (!key || !Array.isArray(participants) || participants.length < 2 || participants.length > 3) {
+      throw new StoreError(400, 'INVALID_VERIFIED_MATCH', '검증할 대전 정보가 올바르지 않습니다.');
+    }
+    const accounts = participants.map((p) => this.state.accountsById[p.accountId]);
+    if (accounts.some((acc) => !acc || acc.credentialVersion !== 2)
+        || new Set(participants.map((p) => p.accountId)).size !== participants.length
+        || new Set(participants.map((p) => p.slot)).size !== participants.length
+        || participants.some((p) => !Number.isInteger(p.slot) || p.slot < 0 || p.slot > 2)
+        || (winnerSlot !== null && !participants.some((p) => p.slot === winnerSlot))) {
+      throw new StoreError(400, 'INVALID_VERIFIED_MATCH', '참가자 정보를 확인할 수 없습니다.');
+    }
+    const keys = Array.isArray(this.state.verifiedMatchKeys) ? this.state.verifiedMatchKeys : [];
+    if (keys.includes(key)) return { deduplicated: true };
+    const previousState = this.state;
+    const nextAccounts = { ...this.state.accountsById };
+    for (let i = 0; i < participants.length; i++) {
+      const acc = accounts[i];
+      const won = participants[i].slot === winnerSlot;
+      const old = acc.verifiedMultiplayer || {};
+      const verifiedMultiplayer = {
+        matches: Math.max(0, Number(old.matches) || 0) + 1,
+        wins: Math.max(0, Number(old.wins) || 0) + (won ? 1 : 0),
+        score: Math.max(0, Number(old.score) || 0) + (won ? 100 : 10),
+        xp: Math.max(0, Number(old.xp) || 0) + (won ? 120 : 35),
+      };
+      nextAccounts[acc.accountId] = { ...acc, verifiedMultiplayer };
+    }
+    this.state = { ...this.state, accountsById: nextAccounts,
+      verifiedMatchKeys: [...keys, key].slice(-this.maxIdempotencyKeys) };
+    try {
+      this.#flushToDisk();
+    } catch (error) {
+      // A failed save is not exposed as a rank; the room keeps the result for retry.
+      this.state = previousState;
+      throw error;
+    }
+    return { deduplicated: false };
+  }
+
   migrateLocalProgress({
     accountToken,
     idempotencyKey,
@@ -474,11 +517,13 @@ export class BattlePersistentStore {
 
     // Legacy tokens and historical scores could have been forged via the old API.
     // Keep the data for recovery, but do not present it as verified competition.
-    const allAccounts = Object.values(this.state.accountsById).filter(acc => acc.credentialVersion === 2).map((acc) => {
-      const wins = Math.max(0, Number(acc.wins) || 0);
-      const matches = Math.max(0, Number(acc.matches) || 0);
+    const allAccounts = Object.values(this.state.accountsById)
+      .filter(acc => acc.credentialVersion === 2 && Number(acc.verifiedMultiplayer?.matches) > 0).map((acc) => {
+      const verified = acc.verifiedMultiplayer;
+      const wins = Math.max(0, Number(verified.wins) || 0);
+      const matches = Math.max(0, Number(verified.matches) || 0);
       const winRate = matches > 0 ? Math.round((wins / matches) * 100) : 0;
-      const xp = Math.max(0, Number(acc.xp) || 0);
+      const xp = Math.max(0, Number(verified.xp) || 0);
       const rk = resolveRank(xp);
       return {
         userId: acc.userId,
@@ -488,7 +533,7 @@ export class BattlePersistentStore {
         wins,
         matches,
         winRate,
-        score: computeAccountScore(acc),
+        score: Math.max(0, Number(verified.score) || 0),
         xp,
         rankLevel: rk.level,
         rankTitle: rk.title,
@@ -509,6 +554,9 @@ export class BattlePersistentStore {
       rank: idx + 1,
       ...item,
     }));
+    const viewer = opts.viewerAccountId ? this.state.accountsById[opts.viewerAccountId] : null;
+    const viewerIndex = viewer ? filtered.findIndex((item) => item.userId === viewer.userId) : -1;
+    const myRank = viewerIndex >= 0 ? { rank: viewerIndex + 1, ...filtered[viewerIndex] } : null;
 
     const schoolPeers = schoolName ? allAccounts.filter((item) => item.schoolName === schoolName) : [];
     schoolPeers.sort(sortByRank);
@@ -522,7 +570,7 @@ export class BattlePersistentStore {
     const classTop = classPeers[0] ? { rank: 1, ...classPeers[0] } : null;
 
     if (typeof options === 'number') return leaderboard;
-    return { leaderboard, schoolTop, classTop };
+    return { leaderboard, schoolTop, classTop, myRank };
   }
 
   getStats() {

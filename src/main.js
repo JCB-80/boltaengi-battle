@@ -1,9 +1,9 @@
 // 말랑포포: 폭신폭신 공성전 — 메인 엔트리 및 입력·UI 바인딩
 import { CHARACTERS, CHARACTER_LIST, SHELLS, SKILL_MODES, WORLD } from './config.js?v=27';
 import { drawSpiritAvatar, drawPetMagnifierFrame } from './renderer.js?v=41';
-import { GameRenderer3D } from './renderer3d.js?v=5';
+import { GameRenderer3D } from './renderer3d.js?v=6';
 import { GameEngine } from './gameEngine.js?v=48';
-import { initBakeryCommercialUi } from './bakeryUi.js?v=6';
+import { initBakeryCommercialUi } from './bakeryUi.js?v=8';
 import {
   loadUserProfile,
   saveUserProfile,
@@ -19,7 +19,9 @@ import {
   subscribeChallenges,
   searchKoreanSchools,
 } from './social.js?v=30';
-import { OnlineBattleClient } from './onlineAdapter.js';
+import { OnlineBattleClient } from './onlineAdapter.js?v=3';
+import { initVerifiedRankingUi } from './verifiedRankingUi.js?v=1';
+import { initRoomVoice } from './roomVoice.js?v=1';
 
 const canvas = document.getElementById('gameCanvas');
 const renderer = new GameRenderer3D(canvas);
@@ -53,6 +55,9 @@ const ui = {
   gameOverModal: document.getElementById('gameOverModal'),
   winnerHeadline: document.getElementById('winnerHeadline'),
   modalRestartBtn: document.getElementById('modalRestartBtn'),
+  rematchStatus: document.getElementById('rematchStatus'),
+  rematchDeclineBtn: document.getElementById('rematchDeclineBtn'),
+  rematchCancelBtn: document.getElementById('rematchCancelBtn'),
   fuelText: document.getElementById('fuelText'),
   fuelBarFill: document.getElementById('fuelBarFill'),
   moveLeftBtn: document.getElementById('moveLeftBtn'),
@@ -179,6 +184,10 @@ const ui = {
 
 const heldKeys = new Set();
 const onlineClient = new OnlineBattleClient();
+const roomVoice = initRoomVoice({ onlineClient });
+let currentRematch = null;
+let rematchBusy = false;
+let rematchError = '';
 
 const engine = new GameEngine({
   renderer,
@@ -214,6 +223,7 @@ function scheduleAlertCleanup() {
 }
 
 function syncHud(state) {
+  ui.restartBtn.disabled = engine.isRemoteMatch;
   const { turnNumber, turnTimeLeft, wind, weather, tornadoActive, phase, activeActor, carts, projectiles, winnerText, muted, rankInfo, cosmeticEnabled, matchLabel } = state;
 
   // 내 턴이 돌아오거나 게임 종료 시 돋보기 쓰담기 오버레이 자동 닫기
@@ -436,7 +446,9 @@ function syncHud(state) {
     ui.powerRange.value = String(refActor.aimPower);
     ui.powerValueText.textContent = `${refActor.aimPower}%`;
 
-    if (refActor.lastElevation !== null && refActor.lastPower !== null) {
+    const hasPreviousShot = Number.isFinite(refActor.lastElevation) && Number.isFinite(refActor.lastPower);
+    ui.prevShotText.classList.toggle('hidden', !hasPreviousShot);
+    if (hasPreviousShot) {
       ui.prevShotText.textContent = `이전: ${refActor.lastElevation}° / ${refActor.lastPower}%`;
     } else {
       ui.prevShotText.textContent = '이전 영점: --';
@@ -652,6 +664,7 @@ ui.petMagnifierCanvas?.addEventListener('pointerup', releasePetPinch);
 ui.petMagnifierCanvas?.addEventListener('pointercancel', releasePetPinch);
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (pointerAnchor) return;
   engine.audio.ensureContext();
   const pt = toWorldCoords(e.clientX, e.clientY);
 
@@ -675,7 +688,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } catch {
     // ignore pointer capture errors
   }
-  pointerAnchor = { ...pt, clientX: e.clientX, clientY: e.clientY };
+  pointerAnchor = { ...pt, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId };
 
   const muzzle = engine.activeActor.getMuzzlePosition();
   engine.dragState.active = true;
@@ -684,7 +697,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (!pointerAnchor || !engine.dragState.active || engine.phase !== 'AIM') return;
+  if (!pointerAnchor || e.pointerId !== pointerAnchor.pointerId || !engine.dragState.active || engine.phase !== 'AIM') return;
   const actor = engine.activeActor;
   if (!actor || actor.controller !== 'human') return;
 
@@ -692,6 +705,7 @@ canvas.addEventListener('pointermove', (e) => {
   const dx = pointerAnchor.x - pt.x;
   const dy = pointerAnchor.y - pt.y;
   const pullDist = Math.hypot(dx, dy);
+  const screenPull = Math.hypot(pointerAnchor.clientX - e.clientX, pointerAnchor.clientY - e.clientY);
 
   const muzzle = actor.getMuzzlePosition();
   const clampedPull = Math.min(110, pullDist * 0.65);
@@ -699,26 +713,24 @@ canvas.addEventListener('pointermove', (e) => {
   engine.dragState.currentX = muzzle.baseX - Math.cos(pullAngle) * clampedPull;
   engine.dragState.currentY = muzzle.baseY - Math.sin(pullAngle) * clampedPull;
 
-  if (pullDist >= 16) {
+  if (screenPull >= 6) {
     actor.facing = dx >= 0 ? 1 : -1;
     const rawElev = (Math.atan2(Math.max(6, -dy), Math.max(8, Math.abs(dx))) * 180) / Math.PI;
     actor.aimElevation = Math.min(85, Math.max(5, Math.round(rawElev)));
-    actor.aimPower = Math.min(100, Math.max(15, Math.round((pullDist / 165) * 100)));
+    actor.aimPower = Math.min(100, Math.max(15, Math.round((screenPull / 64) * 100)));
     engine.notifyHud();
   }
 });
 
 function endPointerDrag(e) {
-  if (!pointerAnchor || !engine.dragState.active) return;
-  const pt = toWorldCoords(e.clientX, e.clientY);
-  const pullDist = Math.hypot(pointerAnchor.x - pt.x, pointerAnchor.y - pt.y);
+  if (!pointerAnchor || e.pointerId !== pointerAnchor.pointerId || !engine.dragState.active) return;
   const screenPull = Math.hypot(pointerAnchor.clientX - e.clientX, pointerAnchor.clientY - e.clientY);
 
   pointerAnchor = null;
   engine.dragState.active = false;
 
   // 충분히 당겼다가 놓았을 때 즉시 발사 (짧게 취소하면 조준값만 유지)
-  if (pullDist >= 28 && screenPull >= 12 && engine.phase === 'AIM' && engine.activeActor?.controller === 'human') {
+  if (screenPull >= 12 && engine.phase === 'AIM' && engine.activeActor?.controller === 'human') {
     engine.fireActiveActor();
   } else {
     engine.notifyHud();
@@ -726,7 +738,8 @@ function endPointerDrag(e) {
 }
 
 canvas.addEventListener('pointerup', endPointerDrag);
-canvas.addEventListener('pointercancel', () => {
+canvas.addEventListener('pointercancel', (e) => {
+  if (!pointerAnchor || e.pointerId !== pointerAnchor.pointerId) return;
   pointerAnchor = null;
   engine.dragState.active = false;
 });
@@ -900,8 +913,24 @@ function formatWinRateText(stats) {
 
 let accountDeletionInProgress = false;
 const pendingAccountSyncs = new Set();
+const pendingAccountSyncsByUser = new Map();
+function profileSyncSignature(profile) {
+  return JSON.stringify([String(profile?.userId || '').trim().toLowerCase(),
+    profile?.nickname || '', profile?.schoolName || '', profile?.className || '']);
+}
 async function syncProfileWithServer(prof) {
   if (!prof?.userId || accountDeletionInProgress) return;
+  const key = String(prof.userId).trim().toLowerCase();
+  const signature = profileSyncSignature(prof);
+  const pending = pendingAccountSyncsByUser.get(key);
+  if (pending) {
+    await pending.promise;
+    if (pendingAccountSyncsByUser.get(key) === pending) pendingAccountSyncsByUser.delete(key);
+    // A later local edit or account switch wins over this queued snapshot.
+    if (accountDeletionInProgress || profileSyncSignature(loadUserProfile()) !== signature) return;
+    if (pending.signature === signature) return;
+    return syncProfileWithServer(prof);
+  }
   const sync = (async () => {
   try {
     const acc = await onlineClient.syncAccount(prof);
@@ -918,7 +947,11 @@ async function syncProfileWithServer(prof) {
   }
   })();
   pendingAccountSyncs.add(sync);
-  try { await sync; } finally { pendingAccountSyncs.delete(sync); }
+  pendingAccountSyncsByUser.set(key, {signature, promise: sync});
+  try { await sync; } finally {
+    pendingAccountSyncs.delete(sync);
+    if (pendingAccountSyncsByUser.get(key)?.promise === sync) pendingAccountSyncsByUser.delete(key);
+  }
 }
 
 async function recordCurrentMatchOutcome(state) {
@@ -1382,6 +1415,9 @@ function enterGameFromLobby() {
 function returnToLobby() {
   onlineMatchEntered = false;
   onlineClient.clearSession();
+  currentRematch = null;
+  rematchBusy = false;
+  rematchError = '';
   engine.isRemoteMatch = false;
   engine.phase = 'IDLE';
   engine.projectiles = [];
@@ -1555,8 +1591,20 @@ ui.startMatchBtn.addEventListener('click', enterGameFromLobby);
 ui.backToLobbyBtn.addEventListener('click', returnToLobby);
 ui.modalLobbyBtn.addEventListener('click', returnToLobby);
 
-ui.restartBtn.addEventListener('click', restartWithCurrentOptions);
-ui.modalRestartBtn.addEventListener('click', restartWithCurrentOptions);
+ui.restartBtn.addEventListener('click', () => {
+  if (!engine.isRemoteMatch) restartWithCurrentOptions();
+});
+ui.modalRestartBtn.addEventListener('click', () => {
+  if (!engine.isRemoteMatch) return restartWithCurrentOptions();
+  if (currentRematch?.status === 'pending' && currentRematch.requesterSlot !== onlineClient.slot) {
+    return sendRematchAction('accept');
+  }
+  if (currentRematch && currentRematch.status !== 'pending' && currentRematch.status !== 'opponent_left') {
+    return sendRematchAction('request');
+  }
+});
+ui.rematchDeclineBtn?.addEventListener('click', () => sendRematchAction('decline'));
+ui.rematchCancelBtn?.addEventListener('click', () => sendRematchAction('cancel'));
 ui.modeSelect.addEventListener('change', () => {
   activeCustomMatch = null;
   restartWithCurrentOptions();
@@ -1805,8 +1853,76 @@ ui.leavePartyRoomBtn?.addEventListener('click', () => {
   ui.cancelOnlineRoomBtn?.click();
 });
 
+function renderRematchControls() {
+  const onlineResult = engine.isRemoteMatch && engine.phase === 'GAME_OVER';
+  ui.rematchStatus.classList.toggle('hidden', !onlineResult);
+  ui.rematchDeclineBtn.classList.add('hidden');
+  ui.rematchCancelBtn.classList.add('hidden');
+  if (!onlineResult) {
+    ui.modalRestartBtn.textContent = '다시 하기';
+    ui.modalRestartBtn.disabled = false;
+    return;
+  }
+  const state = currentRematch;
+  const pending = state?.status === 'pending';
+  const requester = pending && state.requesterSlot === onlineClient.slot;
+  const alreadyAccepted = pending && state.acceptedSlots?.includes(onlineClient.slot);
+  const messages = {
+    ready: '상대에게 재대전을 요청할 수 있습니다.',
+    declined: '재대전 요청이 거절되었습니다.',
+    cancelled: '재대전 요청이 취소되었습니다.',
+    expired: '상대의 응답이 없어 재대전 요청이 만료되었습니다.',
+    opponent_left: '상대가 대전을 나가 재대전할 수 없습니다.',
+  };
+  const pendingText = requester || alreadyAccepted
+    ? '상대의 재대전 수락을 기다리는 중입니다.'
+    : '상대가 재대전을 요청했습니다. 수락하거나 거절해 주세요.';
+  ui.rematchStatus.textContent = rematchError || (pending ? pendingText
+    : messages[state?.status] || '현재 서버에서 재대전을 확인할 수 없습니다.');
+  ui.modalRestartBtn.textContent = pending
+    ? (requester || alreadyAccepted ? '상대 응답 대기' : '재대전 수락')
+    : (state?.status === 'ready' ? '재대전 요청' : '다시 요청');
+  ui.modalRestartBtn.disabled = rematchBusy || !state || state.status === 'opponent_left'
+    || (pending && (requester || alreadyAccepted));
+  ui.rematchCancelBtn.classList.toggle('hidden', !pending || !requester);
+  ui.rematchDeclineBtn.classList.toggle('hidden', !pending || requester);
+  ui.rematchCancelBtn.disabled = rematchBusy;
+  ui.rematchDeclineBtn.disabled = rematchBusy;
+}
+
+async function sendRematchAction(action) {
+  if (rematchBusy || !engine.isRemoteMatch || engine.phase !== 'GAME_OVER') return;
+  const roomId = onlineClient.roomId;
+  const token = onlineClient.token;
+  const offerId = currentRematch?.id;
+  rematchBusy = true;
+  rematchError = '';
+  renderRematchControls();
+  try {
+    const state = await onlineClient.respondToRematch(action, offerId);
+    if (onlineClient.roomId === roomId && onlineClient.token === token) handleOnlineRoomState(state);
+  } catch (err) {
+    if (onlineClient.roomId === roomId && onlineClient.token === token) {
+      const errors = {
+        OPPONENT_LEFT: '상대가 대전을 나가 재대전할 수 없습니다.',
+        REMATCH_NOT_PENDING: '요청이 만료되었거나 이미 처리되었습니다.',
+        STALE_REMATCH: '이전 요청입니다. 현재 상태를 다시 확인해 주세요.',
+        REMATCH_ALREADY_REQUESTED: '상대가 먼저 요청했습니다. 요청 내용을 확인해 주세요.',
+        MATCH_NOT_FINISHED: '경기 상태가 바뀌었습니다. 다시 확인 중입니다.',
+      };
+      rematchError = errors[err?.message] || '재대전 요청을 처리하지 못했습니다. 연결을 확인해 주세요.';
+    }
+  } finally {
+    if (onlineClient.roomId === roomId && onlineClient.token === token) {
+      rematchBusy = false;
+      renderRematchControls();
+    }
+  }
+}
+
 function handleOnlineRoomState(res) {
   if (!res) return;
+  roomVoice.updateRoomState(res);
   let connectionStatus = document.getElementById('onlineConnectionStatus');
   if (!connectionStatus) {
     connectionStatus = document.createElement('div');
@@ -1856,6 +1972,12 @@ function handleOnlineRoomState(res) {
     return;
   }
   if ((res.status === 'ACTIVE' || res.status === 'FINISHED') && res.snapshot) {
+    if (!onlineClient.adoptMatchNumber(res.matchNumber)) return;
+    const nextRematch = res.status === 'FINISHED' ? (res.rematch || null) : null;
+    if (currentRematch?.id !== nextRematch?.id || currentRematch?.status !== nextRematch?.status) {
+      rematchError = '';
+    }
+    currentRematch = nextRematch;
     lastPartyModalSig = '';
     ui.partyRoomModal?.classList.add('hidden');
     engine.isRemoteMatch = true;
@@ -1869,6 +1991,7 @@ function handleOnlineRoomState(res) {
       ui.gameScreen.classList.remove('hidden');
     }
     onlineClient.applySnapshotToEngine(engine, res.snapshot);
+    renderRematchControls();
   }
 }
 
@@ -1979,7 +2102,7 @@ ui.approveOnlineRoomBtn?.addEventListener('click', async () => {
   try {
     const res = await onlineClient.approveRoom();
     if (res?.snapshot) {
-      handleOnlineRoomState({ status: 'ACTIVE', snapshot: res.snapshot });
+      handleOnlineRoomState({ status: 'ACTIVE', matchNumber: res.matchNumber, snapshot: res.snapshot });
     }
   } catch (err) {
     ui.onlineRoomStatusText.textContent = `시작 실패: ${err.message}`;
@@ -2189,14 +2312,19 @@ if (!STATIC_HOST) {
   if (!saved) return;
   try {
     const st = await onlineClient.fetchState();
-    if (st && (st.status === 'ACTIVE' || st.status === 'WAITING_GUEST' || st.status === 'WAITING_APPROVAL')) {
+    if (st && (st.status === 'ACTIVE' || st.status === 'FINISHED' || st.status === 'WAITING_GUEST' || st.status === 'WAITING_APPROVAL')) {
       handleOnlineRoomState(st);
       onlineClient.startPolling(handleOnlineRoomState, 65);
     } else {
-      onlineClient.clearSession();
+      onlineClient.clearSession({ notifyServer: false });
     }
-  } catch {
-    onlineClient.clearSession();
+  } catch (err) {
+    if (err?.message === 'ROOM_NOT_FOUND' || err?.message === 'UNAUTHORIZED') {
+      onlineClient.clearSession({ notifyServer: false });
+    } else {
+      handleOnlineRoomState({ connectionError: 'RECONNECTING' });
+      onlineClient.startPolling(handleOnlineRoomState, 65);
+    }
   }
 })();
 
@@ -2354,8 +2482,10 @@ initBakeryCommercialUi({
   loadUserProfile,
   onlineClient,
   handleOnlineRoomState,
+  syncProfileWithServer,
 });
+initVerifiedRankingUi({ onlineClient });
 
 // 초기 매치 구동 (백그라운드 초기화 후 로비 대기)
-restartWithCurrentOptions();
+if (!onlineClient.roomId) restartWithCurrentOptions();
 requestAnimationFrame(gameLoop);

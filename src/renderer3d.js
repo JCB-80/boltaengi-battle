@@ -698,12 +698,18 @@ export class GameRenderer3D {
     ctx.clearRect(0, 0, this.viewW, this.viewH);
     const sx = this.viewW / W;
     const sy = this.viewH / H;
+    const nameplateAnchors = [];
 
     // 1. Character HP Bars, Nameplates & Turn Crown
     for (const c of state.carts || []) {
       if (!c.alive) continue;
-      const cx = c.x * sx;
-      const cy = c.y * sy;
+      const entry = this.cartMeshes.get(c.id);
+      if (!entry?.grp.visible) continue;
+      // Use the same camera and animated group as the rendered character.
+      const top = entry.grp.localToWorld(new THREE.Vector3(0, 1.12, 0.05)).project(this.camera);
+      const cx = (top.x + 1) * 0.5 * this.viewW;
+      const by = (1 - top.y) * 0.5 * this.viewH - 10;
+      nameplateAnchors.push({ x: cx, y: by });
       const isAct = state.activeActor && state.activeActor.id === c.id;
 
       // Active turn indicator bounce arrow
@@ -711,9 +717,9 @@ export class GameRenderer3D {
         const bob = Math.sin(this.time * 7) * 4;
         ctx.fillStyle = '#fde047';
         ctx.beginPath();
-        ctx.moveTo(cx, cy - 58 + bob);
-        ctx.lineTo(cx - 8, cy - 70 + bob);
-        ctx.lineTo(cx + 8, cy - 70 + bob);
+        ctx.moveTo(cx, by - 18 + bob);
+        ctx.lineTo(cx - 8, by - 30 + bob);
+        ctx.lineTo(cx + 8, by - 30 + bob);
         ctx.closePath();
         ctx.fill();
       }
@@ -721,7 +727,6 @@ export class GameRenderer3D {
       // Crisp HP Bar
       const bw = 54;
       const bx = cx - bw * 0.5;
-      const by = cy - 48;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
       ctx.beginPath();
       ctx.roundRect(bx - 2, by - 2, bw + 4, 10, 5);
@@ -786,15 +791,31 @@ export class GameRenderer3D {
 
     // 4. Floating Damage & BUNGEE OUT! Callouts
     for (const ft of state.floatingTexts || []) {
+      const projected = new THREE.Vector3(wx(ft.x), wy(ft.y), 0.85).project(this.camera);
+      let fx = (projected.x + 1) * 0.5 * this.viewW;
+      let fy = (1 - projected.y) * 0.5 * this.viewH;
+      // Brief turn/damage callouts should not cover the character name and HP.
+      for (const anchor of nameplateAnchors) {
+        if (Math.abs(fx - anchor.x) < 38 && fy > anchor.y - 32 && fy < anchor.y + 36) {
+          if (anchor.y - 34 < 52) {
+            // On high ground, use the side of the character to clear the top HUD.
+            fx = Math.max(70, Math.min(this.viewW - 70,
+              anchor.x + (anchor.x < this.viewW / 2 ? 72 : -72)));
+            fy = anchor.y + 32;
+          } else {
+            fy = anchor.y - 34;
+          }
+        }
+      }
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, ft.life / 24));
       ctx.font = `900 ${Math.round((ft.size || 20) * Math.max(0.8, sx * 1.15))}px "Jua", sans-serif`;
       ctx.textAlign = 'center';
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(20, 12, 8, 0.9)';
-      ctx.strokeText(ft.text, ft.x * sx, ft.y * sy);
+      ctx.strokeText(ft.text, fx, fy);
       ctx.fillStyle = ft.color || '#fde047';
-      ctx.fillText(ft.text, ft.x * sx, ft.y * sy);
+      ctx.fillText(ft.text, fx, fy);
       ctx.restore();
     }
 

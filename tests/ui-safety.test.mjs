@@ -10,8 +10,8 @@ const between = (start, end) => {
   return source.slice(i, j);
 };
 const escapeFunction = between('function escapePartyHtml(str) {', '\nfunction renderPartyRoomModal');
-const roomFunction = between('let lastLanRoomsJson =', '\nrefreshLanOpenRooms();');
-const rankingFunction = between('let lastLeaderboardJson =', '\nrefreshLeaderboard(true);');
+const roomFunction = between('let lastLanRoomsJson =', '\nconst STATIC_HOST =');
+const rankingFunction = between('let lastLeaderboardJson =', '\nif (!STATIC_HOST) {');
 const attack = '\"><img src=x onerror=alert(1)>&\'';
 function box() { return { innerHTML: '', textContent: '', classList: { contains: () => false }, querySelectorAll: () => [] }; }
 function harness(data) {

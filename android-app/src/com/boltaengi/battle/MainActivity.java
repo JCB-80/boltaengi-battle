@@ -2,10 +2,12 @@ package com.boltaengi.battle;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -18,6 +20,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -39,6 +42,9 @@ public class MainActivity extends Activity {
     private WebView webView;
     private View networkErrorView;
     private boolean mainFrameFailed;
+    private static final int VOICE_PERMISSION_REQUEST = 1204;
+    private PermissionRequest pendingVoiceRequest;
+    private volatile boolean voicePermissionRequested;
 
     private boolean isGameUrl(Uri uri) {
         if (uri == null) return false;
@@ -47,6 +53,22 @@ public class MainActivity extends Activity {
             && "43.203.70.197.sslip.io".equalsIgnoreCase(uri.getHost())
             && (uri.getPort() == -1 || uri.getPort() == 443)
             && path != null && (path.equals("/battle") || path.startsWith("/battle/"));
+    }
+
+    private boolean isTrustedVoiceOrigin(Uri uri) {
+        return uri != null && "https".equalsIgnoreCase(uri.getScheme())
+            && "43.203.70.197.sslip.io".equalsIgnoreCase(uri.getHost())
+            && (uri.getPort() == -1 || uri.getPort() == 443)
+            && webView != null && webView.getUrl() != null && isGameUrl(Uri.parse(webView.getUrl()));
+    }
+
+    private void denyPendingVoiceRequest() {
+        voicePermissionRequested = false;
+        PermissionRequest request = pendingVoiceRequest;
+        pendingVoiceRequest = null;
+        if (request != null) {
+            try { request.deny(); } catch (IllegalStateException ignored) {}
+        }
     }
 
     private WebResourceResponse missingBundledResource() {
@@ -115,6 +137,17 @@ public class MainActivity extends Activity {
     }
 
     public class AndroidBridge {
+        @JavascriptInterface
+        public void beginVoicePermission() {
+            voicePermissionRequested = true;
+        }
+
+        @JavascriptInterface
+        public void cancelVoicePermission() {
+            voicePermissionRequested = false;
+            runOnUiThread(() -> denyPendingVoiceRequest());
+        }
+
         @JavascriptInterface
         public void setOrientation(final String mode) {
             runOnUiThread(() -> {
@@ -210,6 +243,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                denyPendingVoiceRequest();
                 // Some main-frame redirects or POST navigations do not invoke
                 // shouldOverrideUrlLoading. Never expose the JS bridge to another origin.
                 if (!isGameUrl(Uri.parse(url))) {
@@ -243,7 +277,31 @@ public class MainActivity extends Activity {
                 if (!mainFrameFailed) networkErrorView.setVisibility(View.GONE);
             }
         });
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    String[] resources = request.getResources();
+                    if (!voicePermissionRequested || !isTrustedVoiceOrigin(request.getOrigin()) || pendingVoiceRequest != null
+                        || resources.length != 1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])) {
+                        request.deny();
+                        return;
+                    }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        voicePermissionRequested = false;
+                        request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    } else {
+                        pendingVoiceRequest = request;
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION_REQUEST);
+                    }
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingVoiceRequest == request) { pendingVoiceRequest = null; voicePermissionRequested = false; }
+            }
+        });
         FrameLayout root = new FrameLayout(this);
         root.addView(webView);
         networkErrorView = createNetworkErrorView();
@@ -251,6 +309,30 @@ public class MainActivity extends Activity {
         setContentView(root);
         hideSystemBars();
         webView.loadUrl("https://43.203.70.197.sslip.io/battle/");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != VOICE_PERMISSION_REQUEST) return;
+        PermissionRequest request = pendingVoiceRequest;
+        pendingVoiceRequest = null;
+        if (request == null) return;
+        if (voicePermissionRequested && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            && !isFinishing() && isTrustedVoiceOrigin(request.getOrigin())) {
+            voicePermissionRequested = false;
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else {
+            voicePermissionRequested = false;
+            request.deny();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        denyPendingVoiceRequest();
+        if (webView != null) { webView.destroy(); webView = null; }
+        super.onDestroy();
     }
 
     @Override

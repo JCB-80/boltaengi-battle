@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles/main.css?v=75" />
+  <link rel="stylesheet" href="./styles/main.css?v=76" />
   <script type="importmap">
     {
       "imports": {
@@ -55,6 +55,7 @@
         <div class="lobby-profile-bar">
           <span id="profileSummaryText" class="profile-summary-text">🏫 내 소속 정보를 불러오는 중...</span>
           <button id="lobbyBgmBtn" type="button" class="profile-edit-btn" title="로비 배경음 켜기/끄기">🎵 BGM</button>
+          <button id="verifiedRankOpenBtn" type="button" class="profile-edit-btn">🌐 온라인 순위</button>
           <button id="openProfileBtn" type="button" class="profile-edit-btn">✏️ 내 정보</button>
           <button id="socialLogoutBtn" type="button" class="profile-edit-btn" title="계정 전환 · 첫 로그인 화면">🚪 로그아웃</button>
           <a href="./privacy.html">개인정보처리방침</a>
@@ -75,8 +76,8 @@
         </button>
         <button id="heroCardSchool" type="button" class="hero-mode-card card-school">
           <span class="hero-card-ico">🏆</span>
-          <strong>누적 스코어 랭커전</strong>
-          <small>빠른 처치 보너스 · 랭킹</small>
+          <strong>AI 스코어 연습전</strong>
+          <small>빠른 처치 · 개인 연습 기록</small>
         </button>
       </div>
 
@@ -341,6 +342,7 @@
         <!-- 상단 우측 최소 유틸 버튼 (사운드 · 새판 · 로비) -->
         <div class="floating-top-actions">
           <button id="tornadoTestBtn" type="button" class="ghost-btn hidden" title="태풍 테스트">🌪️</button>
+          <button id="voiceOpenBtn" type="button" class="floating-icon-btn hidden" title="음성 대화" aria-label="음성 대화">🎙️</button>
           <button id="muteBtn" type="button" class="floating-icon-btn" title="사운드 켜기/끄기">🔊</button>
           <button id="restartBtn" type="button" class="floating-icon-btn" title="새 판 리셋">🔄</button>
           <button id="backToLobbyBtn" type="button" class="floating-lobby-btn">로비</button>
@@ -463,12 +465,16 @@
             <p class="modal-sub">상대 아래 빵을 깎아 떨어뜨리거나 시럽 합동 콤보를 노려보세요!</p>
             <p id="scoreBreakdownText" class="modal-sub" style="color:#FEF08A; font-weight:800; margin-top:4px;"></p>
             <p id="rewardAdToast" class="social-hint hidden" style="color:#4ADE80; font-weight:700;"></p>
+            <p id="rematchStatus" class="modal-sub hidden" role="status" aria-live="polite"></p>
             <div class="modal-actions" style="flex-wrap:wrap; gap:8px;">
               <button id="doubleRewardAdBtn" type="button" class="secondary-btn" style="background:linear-gradient(135deg,#F59E0B,#EA580C); color:#FFF; border:none;">🎬 광고 보고 코인·스코어 2배!</button>
               <button id="rewindTurnAdBtn" type="button" class="secondary-btn hidden" style="background:linear-gradient(135deg,#0284C7,#2563EB); color:#FFF; border:none;">⏪ 광고 보고 1턴 되감기 (싱글 전용)</button>
             </div>
             <div class="modal-actions" style="margin-top:8px;">
               <button id="modalRestartBtn" type="button" class="primary-fire-btn">다시 하기</button>
+              <button id="rematchDeclineBtn" type="button" class="secondary-btn hidden">거절</button>
+              <button id="rematchCancelBtn" type="button" class="secondary-btn hidden">요청 취소</button>
+              <button id="voiceResultOpenBtn" type="button" class="secondary-btn hidden">음성</button>
               <button id="modalLobbyBtn" type="button" class="secondary-btn">로비로</button>
             </div>
           </div>
@@ -627,25 +633,63 @@
   </div>
 
   <!-- 7. 누적 스코어 랭커 TOP 랭킹 모달 (빠른 처치 보너스 + 점수 누적) -->
-  <div id="schoolTopModal" class="modal-backdrop hidden" role="dialog" aria-label="누적 스코어 랭커전">
+  <div id="schoolTopModal" class="modal-backdrop hidden" role="dialog" aria-label="AI 스코어 연습전">
     <div class="modal-card">
-      <p class="modal-kicker">SPEED-KILL CUMULATIVE RANKING</p>
-      <h2 class="modal-title">🏆 누적 스코어 랭커</h2>
-      <p class="modal-sub">상대를 빨리 잡을수록 스피드 보너스 대폭 증가! 점수를 누적해 1위 랭커에 오르세요!</p>
+      <p class="modal-kicker">SPEED-KILL PRACTICE</p>
+      <h2 class="modal-title">🎯 AI 스코어 연습</h2>
+      <p class="modal-sub">연습 상대는 AI입니다. 개인 연습 점수는 온라인 순위에 반영되지 않습니다.</p>
       <div id="myRankerSummaryBox" class="school-rank-row mine" style="margin:8px 0;">
         <span class="sr-rank">⭐ 내 기록</span>
         <span class="sr-name">누적 0점 · 최단 기록 없음</span>
         <span class="sr-score">도전 중</span>
       </div>
       <div class="social-row" style="margin:6px 0;">
-        <input id="schoolMyAffiliationInput" type="text" class="social-input" maxlength="16" placeholder="랭커 닉네임 변경 (최대 16자)" />
+        <input id="schoolMyAffiliationInput" type="text" class="social-input" maxlength="16" placeholder="연습 닉네임 변경 (최대 16자)" />
         <button id="schoolSaveAffiliationBtn" type="button" class="social-mini-btn">닉네임 변경</button>
       </div>
       <div id="schoolTopList" class="school-top-list"></div>
       <div class="modal-actions" style="margin-top:10px;">
-        <button id="schoolStartBattleBtn" type="button" class="primary-fire-btn">⚡ 랭커전 즉시 출격!</button>
+        <button id="schoolStartBattleBtn" type="button" class="primary-fire-btn">⚡ AI 연습 출격!</button>
         <button id="schoolCloseBtn" type="button" class="secondary-btn">닫기</button>
       </div>
+    </div>
+  </div>
+
+  <div id="verifiedRankModal" class="modal-backdrop hidden" role="dialog" aria-label="온라인 대전 순위" aria-modal="true">
+    <div class="modal-card verified-rank-card">
+      <h2 class="modal-title">🌐 온라인 대전 순위</h2>
+      <p class="modal-sub">서버가 확인한 계정 간 온라인 대전만 집계합니다.</p>
+      <p id="verifiedMyRank" class="verified-rank-summary" aria-live="polite">내 순위를 불러오는 중...</p>
+      <div id="verifiedRankList" class="verified-rank-list" aria-live="polite"></div>
+      <div class="modal-actions">
+        <button id="verifiedRankRefreshBtn" type="button" class="secondary-btn">새로고침</button>
+        <button id="verifiedRankCloseBtn" type="button" class="secondary-btn">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="voiceModal" class="modal-backdrop voice-modal hidden" role="dialog" aria-label="방 음성 대화" aria-modal="true">
+    <div class="modal-card voice-card">
+      <h2 class="modal-title">🎙️ 방 음성 대화</h2>
+      <p class="modal-sub">음성은 기본 꺼짐입니다. 참여를 누르면 마이크 권한을 요청합니다.</p>
+      <p class="modal-sub">음성은 녹음하지 않습니다. 신고 시 방·참가자 정보와 사유만 저장합니다.</p>
+      <p id="voiceStatus" class="voice-status" role="status" aria-live="polite">음성 꺼짐</p>
+      <div class="voice-actions">
+        <button id="voiceJoinBtn" type="button" class="secondary-btn">음성 참여</button>
+        <button id="voiceMuteBtn" type="button" class="secondary-btn" disabled>마이크 끄기</button>
+        <button id="voiceLeaveBtn" type="button" class="secondary-btn" disabled>음성 나가기</button>
+      </div>
+      <div id="voicePeerList" class="voice-peer-list"></div>
+      <label class="voice-report-label" for="voiceReportReason">신고 사유</label>
+      <select id="voiceReportReason" class="network-select">
+        <option value="">사유 선택</option>
+        <option value="HARASSMENT">괴롭힘</option>
+        <option value="HATE">혐오 표현</option>
+        <option value="OTHER">기타</option>
+      </select>
+      <p id="voiceNotice" class="voice-status" role="status" aria-live="polite"></p>
+      <button id="voiceCloseBtn" type="button" class="secondary-btn">닫기</button>
+      <div id="voiceRemoteAudio" hidden></div>
     </div>
   </div>
 
@@ -670,6 +714,6 @@
   </div>
 
   <script src="./vendor/matter.min.js"></script>
-  <script type="module" src="./src/main.js?v=60"></script>
+  <script type="module" src="./src/main.js?v=63"></script>
 </body>
 </html>

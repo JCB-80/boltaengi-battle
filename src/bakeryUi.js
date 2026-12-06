@@ -133,7 +133,7 @@ function reserveNickname(nick, myUserId, oldNick = '') {
   } catch {}
 }
 
-export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserProfile, loadUserProfile, onlineClient = null, handleOnlineRoomState = null }) {
+export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserProfile, loadUserProfile, onlineClient = null, handleOnlineRoomState = null, syncProfileWithServer = null }) {
   let econ = loadEconomy();
   let currentShopTab = 'hats';
   let activePartyCode = '';
@@ -199,15 +199,17 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     const providerLabels = { google: 'Google', apple: 'Apple', kakao: 'Kakao', naver: 'Naver' };
     const badge = providerLabels[session.provider] || 'Social';
     if (ui.profileSummaryText) {
-      ui.profileSummaryText.textContent = `[${badge}] ${session.nickname} · 🏆 ${econ.cumulativeScore.toLocaleString()}점`;
+      ui.profileSummaryText.textContent = `[${badge}] ${session.nickname} · 🎯 연습 ${econ.cumulativeScore.toLocaleString()}점`;
     }
     try {
-      saveUserProfile?.({
+      const profile = {
         userId: session.userId,
         nickname: session.nickname,
         schoolName: '',
         className: '',
-      });
+      };
+      saveUserProfile?.(profile);
+      void syncProfileWithServer?.(profile);
     } catch {}
   }
 
@@ -350,6 +352,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       const myNick = sess?.nickname || '게스트볼탱';
       const playerChar = ui.charSelect?.value || 'M01_MOCHI';
       try {
+        await syncProfileWithServer?.(loadUserProfile?.());
         await onlineClient.joinRoom({ inviteCode: code, charKey: playerChar, name: myNick });
         el.duoPartyModal?.classList.add('hidden');
         if (el.duoCopyToast) {
@@ -396,6 +399,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       const myNick = sess?.nickname || '호스트볼탱';
       const playerChar = ui.charSelect?.value || 'M01_MOCHI';
       try {
+        await syncProfileWithServer?.(loadUserProfile?.());
         const res = await onlineClient.createRoom({
           mapPreset: ui.mapSelect?.value || 'random',
           charKey: playerChar,
@@ -484,7 +488,9 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
 
   // Auto-open Friend Invite modal if ?party=XXXX is in URL!
   const urlParty = new URLSearchParams(window.location.search).get('party');
-  if (urlParty && /^[A-Za-z0-9]{4,8}$/.test(urlParty)) {
+  // A restored room session already belongs to this player. Replaying the
+  // invite on reload would leave that room before trying to join it again.
+  if (urlParty && !onlineClient?.roomId && /^[A-Za-z0-9]{4,8}$/.test(urlParty)) {
     openDuoPartyModal(urlParty.toUpperCase());
   }
 
@@ -495,37 +501,24 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     const myNick = sess?.nickname || '말랑랭커';
     if (el.schoolMyInput && !el.schoolMyInput.value) el.schoolMyInput.value = myNick;
 
-    const list = DEFAULT_TOP_RANKERS.map((r) => ({ ...r, isMine: false }));
-    list.push({
-      name: myNick,
-      score: econ.cumulativeScore,
-      bestSec: econ.bestClearSec || 0,
-      wins: econ.totalWins || 0,
-      isMine: true,
-    });
-    list.sort((a, b) => b.score - a.score);
-
-    const myRankIdx = list.findIndex((r) => r.isMine);
-    const myRankNum = myRankIdx >= 0 ? myRankIdx + 1 : list.length;
     if (el.myRankerSummaryBox) {
       const bestTxt = econ.bestClearSec > 0 ? `⚡ 최단 ${econ.bestClearSec}초 컷` : '첫 빠른 처치 도전!';
-      el.myRankerSummaryBox.innerHTML = `
-        <span class="sr-rank">${myRankNum}위</span>
-        <span class="sr-name"><b>${myNick}</b> · ${bestTxt} (${econ.totalWins}승)</span>
-        <span class="sr-score">${econ.cumulativeScore.toLocaleString()}점</span>
-      `;
+      const label = document.createElement('span'); label.className = 'sr-rank'; label.textContent = '내 연습';
+      const name = document.createElement('span'); name.className = 'sr-name';
+      name.textContent = `${myNick} · ${bestTxt} (${econ.totalWins}승)`;
+      const score = document.createElement('span'); score.className = 'sr-score';
+      score.textContent = `${econ.cumulativeScore.toLocaleString()}점`;
+      el.myRankerSummaryBox.replaceChildren(label, name, score);
     }
-
-    el.schoolTopList.innerHTML = list.map((r, idx) => {
-      const rank = idx + 1;
-      const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}위`;
-      const secTag = r.bestSec > 0 ? `<small style="opacity:0.75;margin-left:4px;">⚡${r.bestSec}초</small>` : '';
-      return `<div class="school-rank-row${r.isMine ? ' mine' : ''}">
-        <span class="sr-rank">${medal}</span>
-        <span class="sr-name">${r.name} ${r.isMine ? '<em class="sr-me-tag">나</em>' : ''}${secTag}</span>
-        <span class="sr-score">${r.score.toLocaleString()}점</span>
-      </div>`;
-    }).join('');
+    // Preserve the AI practice opponents without presenting their invented
+    // scores as an online ranking.
+    el.schoolTopList.replaceChildren(...DEFAULT_TOP_RANKERS.map((r) => {
+      const row = document.createElement('div'); row.className = 'school-rank-row';
+      const label = document.createElement('span'); label.className = 'sr-rank'; label.textContent = '연습 AI';
+      const name = document.createElement('span'); name.className = 'sr-name'; name.textContent = r.name;
+      row.append(label, name);
+      return row;
+    }));
   }
 
   el.schoolWarCard?.addEventListener('click', () => {
@@ -564,7 +557,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     const playerChar = ui.charSelect?.value || 'M01_MOCHI';
     launchMatchSpec({
       gameMode: '1v1_ai',
-      matchLabel: `🏆 랭커전 (${myNick} vs ${topRival.name})`,
+      matchLabel: `🎯 AI 연습 (${myNick} vs ${topRival.name})`,
       customRoster: [
         { teamId: 1, charKey: playerChar, x: 275, facing: 1, controller: 'human', name: myNick },
         { teamId: 2, charKey: 'F11_BERRY', x: 1325, facing: -1, controller: 'ai', name: `👑 ${topRival.name}` },

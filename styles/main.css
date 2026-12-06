@@ -3909,3 +3909,26 @@ html, body {
   gap: 10px !important;
   z-index: 30 !important;
 }
+.verified-rank-card {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+.verified-rank-summary { color: #fef08a; font-weight: 700; margin: 8px 0; }
+.verified-rank-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 8px 0; }
+.verified-rank-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; background: rgba(15, 23, 42, .55); }
+.verified-rank-row .rank-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.verified-rank-row .rank-value, #verifiedRankModal button, #verifiedRankOpenBtn { white-space: nowrap; word-break: keep-all; }
+.voice-modal { z-index: 350; }
+.voice-card { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 10px 16px !important; }
+.voice-card .modal-title { font-size: 19px; line-height: 1.2; margin: 0 0 4px; }
+.voice-card .modal-sub { font-size: 11px; line-height: 1.25; margin: 3px 0; }
+.voice-status { min-height: 1em; margin: 3px 0; color: #fef08a; }
+.voice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.voice-actions button, .voice-peer-row button, #voiceCloseBtn, #voiceOpenBtn, #voiceResultOpenBtn { white-space: nowrap; word-break: keep-all; }
+.voice-peer-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 5px 0; }
+.voice-peer-row { display: flex; align-items: center; gap: 5px; }
+.voice-peer-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.voice-peer-row button { flex: 0 0 auto; padding: 4px 8px; }
+.voice-report-label { margin-right: 6px; }
+.voice-card .network-select { padding: 4px 7px; }

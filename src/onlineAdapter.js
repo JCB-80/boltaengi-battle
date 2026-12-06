@@ -12,6 +12,8 @@ export class OnlineBattleClient {
     this.token = null;
     this.slot = null;
     this.seq = 0;
+    this.matchNumber = 0;
+    this.initializedMatchNumber = 0;
     this.pollTimer = null;
     this.appliedCraterIds = new Set();
     this.initializedMapKey = null;
@@ -140,7 +142,8 @@ export class OnlineBattleClient {
     if (this.roomId && this.token) {
       sessionStorage.setItem(
         SESSION_KEY,
-        JSON.stringify({ roomId: this.roomId, token: this.token, slot: this.slot, seq: this.seq })
+        JSON.stringify({ roomId: this.roomId, token: this.token, slot: this.slot, seq: this.seq,
+          matchNumber: this.matchNumber })
       );
     }
   }
@@ -155,6 +158,7 @@ export class OnlineBattleClient {
       this.token = s.token;
       this.slot = s.slot;
       this.seq = s.seq || 0;
+      this.matchNumber = Number.isSafeInteger(s.matchNumber) ? s.matchNumber : 0;
       return s;
     } catch {
       return null;
@@ -164,11 +168,16 @@ export class OnlineBattleClient {
   clearSession({ notifyServer = true } = {}) {
     const roomId = this.roomId;
     const token = this.token;
+    if (roomId && token) {
+      try { this.onSessionEnding?.(); } catch { /* Always clear the room session. */ }
+    }
     this.stopPolling();
     this.roomId = null;
     this.token = null;
     this.slot = null;
     this.seq = 0;
+    this.matchNumber = 0;
+    this.initializedMatchNumber = 0;
     this.appliedCraterIds.clear();
     this.initializedMapKey = null;
     sessionStorage.removeItem(SESSION_KEY);
@@ -224,6 +233,7 @@ export class OnlineBattleClient {
     this.token = res.memberToken;
     this.slot = res.slot;
     this.seq = 0;
+    this.matchNumber = Number.isSafeInteger(res.matchNumber) ? res.matchNumber : 0;
     this.saveSession();
     return res;
   }
@@ -240,6 +250,7 @@ export class OnlineBattleClient {
     this.token = res.memberToken;
     this.slot = res.slot;
     this.seq = 0;
+    this.matchNumber = Number.isSafeInteger(res.matchNumber) ? res.matchNumber : 0;
     this.saveSession();
     return res;
   }
@@ -247,6 +258,23 @@ export class OnlineBattleClient {
   async approveRoom() {
     if (!this.roomId) throw new Error('NO_ROOM');
     return this._post(`/api/battle/rooms/${this.roomId}/approve`, {}, true);
+  }
+
+  adoptMatchNumber(value) {
+    if (!Number.isSafeInteger(value) || value <= 0) return true; // Older servers do not send it.
+    if (value < this.matchNumber) return false;
+    if (value > this.matchNumber) {
+      this.matchNumber = value;
+      this.saveSession();
+    }
+    return true;
+  }
+
+  async respondToRematch(action, offerId = null) {
+    if (!this.roomId || !this.token) throw new Error('NO_ROOM');
+    return this._post(`/api/battle/rooms/${this.roomId}/rematch`, {
+      action, matchNumber: this.matchNumber || 1, ...(offerId ? { offerId } : {}),
+    }, true);
   }
 
   async fetchState() {
@@ -260,7 +288,7 @@ export class OnlineBattleClient {
     this.saveSession();
     return this._post(
       `/api/battle/rooms/${this.roomId}/action`,
-      { seq: this.seq, ...payload },
+      { ...payload, seq: this.seq, matchNumber: this.matchNumber || 1 },
       true
     );
   }
@@ -314,11 +342,13 @@ export class OnlineBattleClient {
   applySnapshotToEngine(engine, snap) {
     if (!engine || !snap) return;
 
-    if (this.initializedMapKey !== snap.mapKey) {
+    if (this.initializedMapKey !== snap.mapKey || this.initializedMatchNumber !== this.matchNumber) {
       this.initializedMapKey = snap.mapKey;
+      this.initializedMatchNumber = this.matchNumber;
       this.appliedCraterIds.clear();
       engine.mapPreset = snap.mapKey;
       engine.terrain.generate(snap.mapKey);
+      engine.carts = [];
       engine.structures.blocks = [];
       engine.particles = [];
       engine.shockwaves = [];
@@ -386,6 +416,8 @@ export class OnlineBattleClient {
         }
         local.hp = sc.hp;
         local.maxHp = sc.maxHp;
+        local.lastElevation = Number.isFinite(sc.lastElevation) ? sc.lastElevation : null;
+        local.lastPower = Number.isFinite(sc.lastPower) ? sc.lastPower : null;
         local.fuel = sc.fuel;
         local.ultGauge = sc.ultGauge;
         local.useUltimate = sc.useUltimate;
