@@ -120,3 +120,24 @@ test('a failed switch to another profile does not attach the previous account to
   assert.equal(JSON.parse(calls.at(-1).options.body).accountToken, undefined);
   assert.equal(JSON.parse(localStorage.getItem('boltaengi_account_auth_v1')).userId, 'alice');
 });
+
+test('online projectile snapshots retain their server identity without changing motion', (t) => {
+  globalThis.localStorage = memoryStorage();
+  t.after(() => { delete globalThis.localStorage; });
+  const client = new OnlineBattleClient();
+  client.slot = 0;
+  client.initializedMapKey = 'bridge';
+  const engine = { carts: [{}, {}], terrain: {}, notifyHud() {} };
+  const cart = {x: 400, y: 400, facing: 1, aimElevation: 45, aimPower: 62,
+    selectedShell: 'ACORN_SPLIT', hp: 120, maxHp: 120, fuel: 100, alive: true};
+  const snapshot = {mapKey: 'bridge', carts: [cart, {...cart, x: 1200}], activeSlot: 0,
+    phase: 'FLIGHT', turnNumber: 1, wind: 0, weather: 'CLEAR', craters: [],
+    projectiles: [{id: 17, x: 720, y: 310, vx: 9, vy: -4, shellKey: 'ACORN_SPLIT'}]};
+  client.applySnapshotToEngine(engine, snapshot);
+  assert.equal(engine.projectiles[0].id, 17);
+  assert.deepEqual([engine.projectiles[0].x, engine.projectiles[0].y,
+    engine.projectiles[0].vx, engine.projectiles[0].vy], [720, 310, 9, -4]);
+  client.applySnapshotToEngine(engine, {...snapshot, projectiles: [{...snapshot.projectiles[0], x: 729}]});
+  assert.equal(engine.projectiles[0].id, 17);
+  assert.equal(engine.projectiles[0].x, 729);
+});

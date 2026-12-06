@@ -373,7 +373,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     // Static host fallback
     activePartyCode = code;
     if (el.duoCodeDisplay) el.duoCodeDisplay.textContent = code;
-    if (el.duoAllySlotName) el.duoAllySlotName.textContent = `초대 친구 (#${code}) 합류 완료!`;
+    if (el.duoAllySlotName) el.duoAllySlotName.textContent = '온라인에 연결되지 않았습니다. AI 팀전을 할 수 있습니다.';
   }
 
   async function openDuoPartyModal(prefillCode = '') {
@@ -385,7 +385,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     if (online && onlineClient && handleOnlineRoomState) {
       if (el.duoServerBadge) {
         el.duoServerBadge.style.color = '#4ADE80';
-        el.duoServerBadge.textContent = '🟢 실시간 권위형 서버 연결됨 (/api/battle)';
+        el.duoServerBadge.textContent = '🟢 친구와 온라인 대전 가능';
       }
       if (prefillCode) {
         if (el.duoJoinInput) el.duoJoinInput.value = prefillCode;
@@ -417,21 +417,19 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       } catch (err) {
         if (el.duoServerBadge) {
           el.duoServerBadge.style.color = '#FBBF24';
-          el.duoServerBadge.textContent = `🟡 서버 방 생성 실패(${err.message}) — 로컬 AI 듀오 모드`;
+          el.duoServerBadge.textContent = '🟡 방을 만들지 못했습니다. AI 팀전은 시작할 수 있습니다.';
         }
       }
     } else if (el.duoServerBadge) {
       el.duoServerBadge.style.color = '#FBBF24';
-      el.duoServerBadge.textContent = '🟡 정적 호스팅 모드 (AI 듀오 즉시 출격 지원)';
+      el.duoServerBadge.textContent = '🟡 서버에 연결할 수 없어 AI 팀전으로 시작할 수 있습니다.';
     }
 
     activePartyCode = prefillCode || String(Math.floor(1000 + Math.random() * 9000));
     if (el.duoCodeDisplay) el.duoCodeDisplay.textContent = activePartyCode;
     if (el.duoJoinInput && prefillCode) el.duoJoinInput.value = prefillCode;
     if (el.duoAllySlotName) {
-      el.duoAllySlotName.textContent = prefillCode
-        ? `초대 친구 (#${prefillCode}) 합류 완료!`
-        : '단짝 친구 대기 중 (바로 출격 시 AI 파트너 합류)';
+      el.duoAllySlotName.textContent = '온라인에 연결되지 않았습니다. AI 팀전을 할 수 있습니다.';
     }
   }
 
@@ -484,7 +482,9 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
 
   // Auto-open Friend Invite modal if ?party=XXXX is in URL!
   const urlParty = new URLSearchParams(window.location.search).get('party');
-  if (urlParty && /^[A-Za-z0-9]{4,8}$/.test(urlParty)) {
+  // A restored room session already belongs to this player. Replaying the
+  // invite on reload would leave that room before trying to join it again.
+  if (urlParty && !onlineClient?.roomId && /^[A-Za-z0-9]{4,8}$/.test(urlParty)) {
     openDuoPartyModal(urlParty.toUpperCase());
   }
 
@@ -495,37 +495,23 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     const myNick = sess?.nickname || '말랑랭커';
     if (el.schoolMyInput && !el.schoolMyInput.value) el.schoolMyInput.value = myNick;
 
-    const list = DEFAULT_TOP_RANKERS.map((r) => ({ ...r, isMine: false }));
-    list.push({
-      name: myNick,
-      score: econ.cumulativeScore,
-      bestSec: econ.bestClearSec || 0,
-      wins: econ.totalWins || 0,
-      isMine: true,
-    });
-    list.sort((a, b) => b.score - a.score);
-
-    const myRankIdx = list.findIndex((r) => r.isMine);
-    const myRankNum = myRankIdx >= 0 ? myRankIdx + 1 : list.length;
     if (el.myRankerSummaryBox) {
       const bestTxt = econ.bestClearSec > 0 ? `⚡ 최단 ${econ.bestClearSec}초 컷` : '첫 빠른 처치 도전!';
-      el.myRankerSummaryBox.innerHTML = `
-        <span class="sr-rank">${myRankNum}위</span>
-        <span class="sr-name"><b>${myNick}</b> · ${bestTxt} (${econ.totalWins}승)</span>
-        <span class="sr-score">${econ.cumulativeScore.toLocaleString()}점</span>
-      `;
+      const label = document.createElement('span'); label.className = 'sr-rank'; label.textContent = '내 연습';
+      const name = document.createElement('span'); name.className = 'sr-name';
+      name.textContent = `${myNick} · ${bestTxt} (${econ.totalWins}승)`;
+      const score = document.createElement('span'); score.className = 'sr-score';
+      score.textContent = `${econ.cumulativeScore.toLocaleString()}점`;
+      el.myRankerSummaryBox.replaceChildren(label, name, score);
     }
-
-    el.schoolTopList.innerHTML = list.map((r, idx) => {
-      const rank = idx + 1;
-      const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}위`;
-      const secTag = r.bestSec > 0 ? `<small style="opacity:0.75;margin-left:4px;">⚡${r.bestSec}초</small>` : '';
-      return `<div class="school-rank-row${r.isMine ? ' mine' : ''}">
-        <span class="sr-rank">${medal}</span>
-        <span class="sr-name">${r.name} ${r.isMine ? '<em class="sr-me-tag">나</em>' : ''}${secTag}</span>
-        <span class="sr-score">${r.score.toLocaleString()}점</span>
-      </div>`;
-    }).join('');
+    // Show the existing AI opponents without presenting invented scores as rankings.
+    el.schoolTopList.replaceChildren(...DEFAULT_TOP_RANKERS.map((r) => {
+      const row = document.createElement('div'); row.className = 'school-rank-row';
+      const label = document.createElement('span'); label.className = 'sr-rank'; label.textContent = '연습 AI';
+      const name = document.createElement('span'); name.className = 'sr-name'; name.textContent = r.name;
+      row.append(label, name);
+      return row;
+    }));
   }
 
   el.schoolWarCard?.addEventListener('click', () => {
@@ -564,7 +550,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     const playerChar = ui.charSelect?.value || 'M01_MOCHI';
     launchMatchSpec({
       gameMode: '1v1_ai',
-      matchLabel: `🏆 랭커전 (${myNick} vs ${topRival.name})`,
+      matchLabel: `🎯 AI 연습 (${myNick} vs ${topRival.name})`,
       customRoster: [
         { teamId: 1, charKey: playerChar, x: 275, facing: 1, controller: 'human', name: myNick },
         { teamId: 2, charKey: 'F11_BERRY', x: 1325, facing: -1, controller: 'ai', name: `👑 ${topRival.name}` },

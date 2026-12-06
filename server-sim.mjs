@@ -265,6 +265,8 @@ export class OnlineSimulation {
       maxFuel: 100,
       aimElevation: 45,
       aimPower: 62,
+      lastElevation: null,
+      lastPower: null,
       selectedShell: 'ACORN_SPLIT',
       ultGauge: 35,
       useUltimate: false,
@@ -385,6 +387,10 @@ export class OnlineSimulation {
       }
       if (action.facing === 1 || action.facing === -1) actor.facing = action.facing;
       if (action.shellKey && SHELLS[action.shellKey]) actor.selectedShell = action.shellKey;
+
+      // Record only a shot that passed the server's input validation.
+      actor.lastElevation = actor.aimElevation;
+      actor.lastPower = actor.aimPower;
 
       const shell = SHELLS[actor.selectedShell] || SHELLS.ACORN_SPLIT;
       const rad = (actor.aimElevation * Math.PI) / 180;

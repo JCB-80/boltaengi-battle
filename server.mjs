@@ -55,6 +55,7 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
   const now = options.now || Date.now;
   const ROOM_IDLE_MS = options.roomIdleMs ?? 90_000;
   const FINISHED_TTL_MS = options.finishedRoomTtlMs ?? 120_000;
+  const REMATCH_WAIT_MS = options.rematchTimeoutMs ?? 20_000;
   const WAITING_MAX_MS = 10 * 60_000;
   const ACTIVE_MAX_MS = 30 * 60_000;
   const CHALLENGE_TTL_MS = 120_000;
@@ -92,8 +93,11 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
 
   function startRoomMatch(rm) {
     if (!rm || rm.status === 'ACTIVE') return;
+    rm.matchNumber = (rm.matchNumber || 0) + 1;
+    rm.rematch = null;
     rm.status = 'ACTIVE';
     rm.sim = new OnlineSimulation({ mapPreset: rm.mapPreset, players: rm.players });
+    for (const token of rm.tokens.keys()) rm.lastSeen.set(token, now());
     rm.tickTimer = setInterval(() => {
       if (rm.sim) {
         rm.sim.tick();
@@ -110,6 +114,9 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
     }
     for (const [id, rm] of rooms.entries()) {
       if (rm.status === 'FINISHED') {
+        if (rm.rematch?.status === 'pending' && current >= rm.rematch.expiresAt) {
+          rm.rematch.status = 'expired';
+        }
         if (current - rm.finishedAt >= FINISHED_TTL_MS) rooms.delete(id);
         continue;
       }
@@ -140,6 +147,19 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
         finishRoomIfEnded(rm);
       }
     }
+  }
+
+  function rematchView(rm) {
+    if (rm.status !== 'FINISHED') return null;
+    if (rm.tokens.size < rm.players.length) return { status: 'opponent_left' };
+    if (!rm.rematch) return { status: 'ready' };
+    return {
+      id: rm.rematch.id,
+      status: rm.rematch.status,
+      requesterSlot: rm.rematch.requesterSlot,
+      acceptedSlots: [...rm.rematch.acceptedSlots],
+      remainingMs: rm.rematch.status === 'pending' ? Math.max(0, rm.rematch.expiresAt - now()) : 0,
+    };
   }
 
   const maintenanceTimer = setInterval(cleanupExpiredRooms, options.maintenanceIntervalMs ?? 1000);
@@ -326,17 +346,19 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
         const token = resolveBearer(req);
         const slot = rm.tokens.get(token);
         if (slot === undefined) return sendJson(401, { error: 'UNAUTHORIZED' });
-        if (rm.status !== 'FINISHED') rm.lastSeen.set(token, now());
+        rm.lastSeen.set(token, now());
         return sendJson(200, {
           roomId: rm.id,
           roomTitle: rm.roomTitle || `${rm.players[0]?.name || '호스트'}의 방`,
           status: rm.status,
+          matchNumber: rm.matchNumber || 0,
           slot,
           maxPlayers: rm.maxPlayers,
           rankedRewardsEnabled: false,
           inviteCode: rm.inviteCode,
           approvalCode: slot === 0 && rm.status === 'WAITING_APPROVAL' ? rm.approvalCode : undefined,
           players: rm.players.map((p, idx) => ({ slot: idx, name: p.name, charKey: p.charKey })),
+          rematch: rematchView(rm),
           snapshot: rm.sim ? rm.sim.snapshot() : null,
         });
       }
@@ -488,6 +510,7 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
           slot: assignedSlot,
           maxPlayers: targetRoom.maxPlayers,
           status: targetRoom.status,
+          matchNumber: targetRoom.matchNumber || 0,
           snapshot: targetRoom.sim ? targetRoom.sim.snapshot() : null,
         });
       }
@@ -506,6 +529,7 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
         return sendJson(200, {
           roomId: rm.id,
           status: rm.status,
+          matchNumber: rm.matchNumber,
           snapshot: rm.sim.snapshot(),
         });
       }
@@ -519,6 +543,7 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
         const slot = rm.tokens.get(token);
         if (slot === undefined) return sendJson(401, { error: 'UNAUTHORIZED' });
         if (rm.status !== 'ACTIVE' || !rm.sim) return sendJson(409, { error: 'MATCH_NOT_ACTIVE' });
+        if (Number(body.matchNumber ?? 1) !== rm.matchNumber) return sendJson(409, { error: 'STALE_MATCH' });
 
         const seq = Number(body.seq);
         const prevSeq = rm.sequences.get(token) || 0;
@@ -530,6 +555,47 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
         rm.sequences.set(token, seq);
         rm.lastSeen.set(token, now());
         return sendJson(200, { accepted: true, seq, ...result });
+      }
+
+      // A rematch keeps the same room and starts only after every participant agrees.
+      const rematchMatch = pathname.match(/^\/api\/battle\/rooms\/([A-Za-z0-9_-]+)\/rematch$/);
+      if (rematchMatch) {
+        cleanupExpiredRooms();
+        const rm = rooms.get(rematchMatch[1]);
+        if (!rm) return sendJson(404, { error: 'ROOM_NOT_FOUND' });
+        const token = resolveBearer(req);
+        const slot = rm.tokens.get(token);
+        if (slot === undefined) return sendJson(401, { error: 'UNAUTHORIZED' });
+        if (rm.status !== 'FINISHED') return sendJson(409, { error: 'MATCH_NOT_FINISHED' });
+        if (body.matchNumber !== undefined && Number(body.matchNumber) !== rm.matchNumber) {
+          return sendJson(409, { error: 'STALE_MATCH' });
+        }
+        if (rm.tokens.size < rm.players.length) return sendJson(409, { error: 'OPPONENT_LEFT' });
+        rm.lastSeen.set(token, now());
+        const action = String(body.action || '');
+        if (action === 'request') {
+          if (rm.rematch?.status === 'pending') {
+            if (rm.rematch.requesterSlot !== slot) return sendJson(409, { error: 'REMATCH_ALREADY_REQUESTED' });
+          } else {
+            rm.rematch = { id: randomCode(10), status: 'pending', requesterSlot: slot,
+              acceptedSlots: new Set([slot]), expiresAt: now() + REMATCH_WAIT_MS };
+          }
+        } else {
+          if (!rm.rematch || rm.rematch.status !== 'pending') return sendJson(409, { error: 'REMATCH_NOT_PENDING' });
+          if (!body.offerId || body.offerId !== rm.rematch.id) return sendJson(409, { error: 'STALE_REMATCH' });
+          if (action === 'cancel' && slot === rm.rematch.requesterSlot) {
+            rm.rematch.status = 'cancelled';
+          } else if (action === 'decline' && slot !== rm.rematch.requesterSlot) {
+            rm.rematch.status = 'declined';
+          } else if (action === 'accept' && slot !== rm.rematch.requesterSlot) {
+            rm.rematch.acceptedSlots.add(slot);
+            if (rm.rematch.acceptedSlots.size === rm.players.length) startRoomMatch(rm);
+          } else {
+            return sendJson(409, { error: 'INVALID_REMATCH_ACTION' });
+          }
+        }
+        return sendJson(200, { status: rm.status, matchNumber: rm.matchNumber,
+          rematch: rematchView(rm), snapshot: rm.sim?.snapshot() || null });
       }
 
       // Explicit leave is a forfeit in an active match and releases a waiting slot.

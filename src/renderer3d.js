@@ -118,6 +118,8 @@ export class GameRenderer3D {
     this.particleMeshes = [];
     this.shockwaveMeshes = [];
     this.ribbonLines = new Map();
+    this.visualProjectileTrails = new Map();
+    this.feedbackVector = new THREE.Vector3();
     this.sharedCrumbleGeo = new THREE.DodecahedronGeometry(0.16, 0);
     this.sharedCreamGeo = new THREE.SphereGeometry(0.14, 10, 10);
     this.sharedProjGeo = new THREE.SphereGeometry(0.28, 20, 20);
@@ -608,6 +610,18 @@ export class GameRenderer3D {
       const pid = p.id || `${p.ownerId}_${p.shellKey}_${Math.round(p.x)}`;
       p._rid = p._rid || pid;
       seen.add(p._rid);
+      let visualTrail = this.visualProjectileTrails.get(p._rid);
+      if (!visualTrail) {
+        visualTrail = [];
+        this.visualProjectileTrails.set(p._rid, visualTrail);
+      }
+      const last = visualTrail[visualTrail.length - 1];
+      const distance = last ? Math.hypot(p.x - last.x, p.y - last.y) : Infinity;
+      if (distance > 2) {
+        if (last && distance > 200) visualTrail.length = 0;
+        visualTrail.push({ x: p.x, y: p.y });
+        if (visualTrail.length > 26) visualTrail.shift();
+      }
       let mesh = this.projMeshes.get(p._rid);
       const shell = SHELLS[p.shellKey] || SHELLS.ACORN_SPLIT;
       if (!mesh) {
@@ -663,6 +677,9 @@ export class GameRenderer3D {
         this.ribbonLines.delete(id);
       }
     }
+    for (const id of this.visualProjectileTrails.keys()) {
+      if (!seen.has(id)) this.visualProjectileTrails.delete(id);
+    }
   }
 
   _syncTrajectory(activeActor, dragState, wind, weather) {
@@ -693,17 +710,126 @@ export class GameRenderer3D {
     }
   }
 
+  _projectFeedback(x, y, z) {
+    const v = this.feedbackVector.set(wx(x), wy(y), z).project(this.camera);
+    return { x: (v.x + 1) * 0.5 * this.viewW, y: (1 - v.y) * 0.5 * this.viewH };
+  }
+
+  _drawProjectileFeedback(state) {
+    const ctx = this.ctx;
+    ctx.save();
+    // Follow the existing prediction points: the shot calculation is unchanged.
+    for (let i = 0; i < this.trajDots.length; i++) {
+      const dot = this.trajDots[i];
+      if (!dot.visible) continue;
+      const v = this.feedbackVector.copy(dot.position).project(this.camera);
+      const x = (v.x + 1) * 0.5 * this.viewW;
+      const y = (1 - v.y) * 0.5 * this.viewH;
+      ctx.globalAlpha = Math.max(0.4, 0.9 - i * 0.033);
+      ctx.fillStyle = '#312535';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i < 6 ? '#fff5d5' : '#ffbfd1';
+      ctx.beginPath();
+      ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (const p of state.projectiles || []) {
+      const points = p.trail?.length >= 2 ? p.trail : (this.visualProjectileTrails.get(p._rid) || []);
+      if (points.length >= 2) {
+        ctx.beginPath();
+        points.forEach((point, index) => {
+          const pt = this._projectFeedback(point.x, point.y, 1.05);
+          if (index === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = 0.68;
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#302431';
+        ctx.stroke();
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#fff4d8';
+        ctx.stroke();
+      }
+      const pos = this._projectFeedback(p.x, p.y, 1.05);
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 4, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#302431';
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#fff4d8';
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  _drawImpactFeedback(state) {
+    const ctx = this.ctx;
+    for (const sw of state.shockwaves || []) {
+      const radius = Number.isFinite(sw.r) ? sw.r : (Number.isFinite(sw.radius) ? sw.radius : 20);
+      const center = this._projectFeedback(sw.x, sw.y, 0.25);
+      const edge = this._projectFeedback(sw.x + Math.max(0, radius), sw.y, 0.25);
+      const alpha = Math.max(0, Math.min(1, Number.isFinite(sw.alpha) ? sw.alpha : 0.7));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, Math.max(0.5, Math.abs(edge.x - center.x)), 0, Math.PI * 2);
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#302431';
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = sw.color || '#fde047';
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const pt of state.particles || []) {
+      const pos = this._projectFeedback(pt.x, pt.y, 0.25);
+      const edge = this._projectFeedback(pt.x + (pt.size || 4), pt.y, 0.25);
+      const radius = Math.max(1.5, Math.min(4, Math.abs(edge.x - pos.x)));
+      const alpha = Math.max(0, Math.min(1, pt.life / Math.max(1, pt.maxLife || 30)));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#302431';
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color || '#fde68a';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   _drawOverlayHud(state) {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.viewW, this.viewH);
     const sx = this.viewW / W;
     const sy = this.viewH / H;
+    const nameplateAnchors = [];
+
+    // Draw effects before nameplates; DOM HUD controls remain above the canvas.
+    this._drawProjectileFeedback(state);
+    this._drawImpactFeedback(state);
 
     // 1. Character HP Bars, Nameplates & Turn Crown
     for (const c of state.carts || []) {
       if (!c.alive) continue;
-      const cx = c.x * sx;
-      const cy = c.y * sy;
+      const entry = this.cartMeshes.get(c.id);
+      if (!entry?.grp.visible) continue;
+      // Use the same camera and animated group as the rendered character.
+      const top = entry.grp.localToWorld(new THREE.Vector3(0, 1.12, 0.05)).project(this.camera);
+      const cx = (top.x + 1) * 0.5 * this.viewW;
+      const by = (1 - top.y) * 0.5 * this.viewH - 10;
+      nameplateAnchors.push({ x: cx, y: by });
       const isAct = state.activeActor && state.activeActor.id === c.id;
 
       // Active turn indicator bounce arrow
@@ -711,9 +837,9 @@ export class GameRenderer3D {
         const bob = Math.sin(this.time * 7) * 4;
         ctx.fillStyle = '#fde047';
         ctx.beginPath();
-        ctx.moveTo(cx, cy - 58 + bob);
-        ctx.lineTo(cx - 8, cy - 70 + bob);
-        ctx.lineTo(cx + 8, cy - 70 + bob);
+        ctx.moveTo(cx, by - 18 + bob);
+        ctx.lineTo(cx - 8, by - 30 + bob);
+        ctx.lineTo(cx + 8, by - 30 + bob);
         ctx.closePath();
         ctx.fill();
       }
@@ -721,7 +847,6 @@ export class GameRenderer3D {
       // Crisp HP Bar
       const bw = 54;
       const bx = cx - bw * 0.5;
-      const by = cy - 48;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
       ctx.beginPath();
       ctx.roundRect(bx - 2, by - 2, bw + 4, 10, 5);
@@ -740,27 +865,6 @@ export class GameRenderer3D {
       ctx.strokeText(c.displayName, cx, by - 5);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(c.displayName, cx, by - 5);
-    }
-
-    // 2. Crisp 2D Particles (Crumble / Cream / Jam) & Shockwave Rings
-    for (const sw of state.shockwaves || []) {
-      ctx.save();
-      ctx.strokeStyle = sw.color || '#fde047';
-      ctx.globalAlpha = Math.max(0, sw.alpha || 0.7);
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(sw.x * sx, sw.y * sy, (sw.radius || 20) * sx, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-    for (const pt of state.particles || []) {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / Math.max(1, pt.maxLife || 30)));
-      ctx.fillStyle = pt.color || '#fde68a';
-      ctx.beginPath();
-      ctx.arc(pt.x * sx, pt.y * sy, Math.max(2, (pt.size || 4) * sx), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     }
 
     // 3. 2v2 Tactical Pings ("여기 쏴! 🎯")
@@ -786,15 +890,31 @@ export class GameRenderer3D {
 
     // 4. Floating Damage & BUNGEE OUT! Callouts
     for (const ft of state.floatingTexts || []) {
+      const projected = new THREE.Vector3(wx(ft.x), wy(ft.y), 0.85).project(this.camera);
+      let fx = (projected.x + 1) * 0.5 * this.viewW;
+      let fy = (1 - projected.y) * 0.5 * this.viewH;
+      // Brief turn/damage callouts should not cover the character name and HP.
+      for (const anchor of nameplateAnchors) {
+        if (Math.abs(fx - anchor.x) < 38 && fy > anchor.y - 32 && fy < anchor.y + 36) {
+          if (anchor.y - 34 < 52) {
+            // On high ground, use the side of the character to clear the top HUD.
+            fx = Math.max(70, Math.min(this.viewW - 70,
+              anchor.x + (anchor.x < this.viewW / 2 ? 72 : -72)));
+            fy = anchor.y + 32;
+          } else {
+            fy = anchor.y - 34;
+          }
+        }
+      }
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, ft.life / 24));
       ctx.font = `900 ${Math.round((ft.size || 20) * Math.max(0.8, sx * 1.15))}px "Jua", sans-serif`;
       ctx.textAlign = 'center';
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(20, 12, 8, 0.9)';
-      ctx.strokeText(ft.text, ft.x * sx, ft.y * sy);
+      ctx.strokeText(ft.text, fx, fy);
       ctx.fillStyle = ft.color || '#fde047';
-      ctx.fillText(ft.text, ft.x * sx, ft.y * sy);
+      ctx.fillText(ft.text, fx, fy);
       ctx.restore();
     }
 
