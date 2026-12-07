@@ -4027,7 +4027,7 @@ html, body, .app-shell {
     font-size: 10.5px !important;
     font-weight: 800 !important;
     color: #FEF08A !important;
-    max-width: 145px !important;
+    max-width: 108px !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
@@ -4037,7 +4037,7 @@ html, body, .app-shell {
     min-width: 0 !important;
   }
   .lobby-title {
-    font-size: clamp(15px, 2vw, 21px) !important;
+    font-size: clamp(14.5px, 1.9vw, 20px) !important;
     margin-right: 2px !important;
   }
   .lobby-top-pills {
@@ -4050,7 +4050,7 @@ html, body, .app-shell {
     white-space: nowrap !important;
   }
   #rankBadgeBtn {
-    max-width: 124px !important;
+    max-width: 96px !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
   }
@@ -4162,4 +4162,241 @@ html, body, .app-shell {
   min-height: 38px !important;
   font-size: 13.5px !important;
   padding: 8px 16px !important;
+}
+
+/* ============================================================
+   v2.2.0: 1) LANDSCAPE SOFT-KEYBOARD TOP-DOCKING (ZERO OCCLUSION)
+           2) BOTTOM BANNER AD + ₩2,500 REMOVE ADS IAP
+           3) CONTAINER-RELATIVE 100% FIT ABOVE BOTTOM BANNER
+   ============================================================ */
+html, body, .app-shell {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.lobby-screen,
+#gameScreen:not(.hidden) {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+body.has-web-bottom-banner .lobby-screen,
+body.has-web-bottom-banner #gameScreen:not(.hidden) {
+  height: calc(100% - 42px) !important;
+  bottom: 42px !important;
+}
+
+/* Nickname Entry Row (Normal + Landscape Soft-Keyboard Open) */
+.nickname-entry-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nickname-submit-btn {
+  width: 100%;
+  padding: 11px 16px;
+  font-size: 15px;
+}
+
+/* When soft keyboard opens on phone, pin active modal to VERY TOP of screen so input + button NEVER get covered! */
+body.kbd-open .modal-backdrop {
+  align-items: flex-start !important;
+  padding: 4px 10px !important;
+  overflow-y: auto !important;
+}
+
+body.kbd-open .social-login-card {
+  margin-top: 0 !important;
+  padding: 8px 14px !important;
+  max-height: none !important;
+  border-radius: 14px !important;
+}
+
+body.kbd-open .social-login-card .brand-badge,
+body.kbd-open .social-login-card .lobby-title,
+body.kbd-open .nickname-guide-sub,
+body.kbd-open .nickname-field-label {
+  display: none !important;
+}
+
+body.kbd-open .connected-account-pill {
+  margin: 0 auto 5px !important;
+  padding: 2px 10px !important;
+  font-size: 11px !important;
+}
+
+body.kbd-open .social-switch-btn {
+  margin-top: 0 !important;
+  padding: 2px 8px !important;
+  font-size: 10.5px !important;
+}
+
+body.kbd-open .nickname-entry-row {
+  flex-direction: row !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+body.kbd-open .nickname-field-wrap {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+body.kbd-open #socialLoginSchoolInput {
+  height: 40px !important;
+  padding: 6px 12px !important;
+  font-size: 14.5px !important;
+}
+
+body.kbd-open .nickname-submit-btn {
+  width: auto !important;
+  flex: 0 0 auto !important;
+  padding: 8px 14px !important;
+  font-size: 13.5px !important;
+  white-space: nowrap !important;
+}
+
+body.kbd-open #socialLoginError {
+  margin: 4px 0 0 !important;
+  font-size: 11.5px !important;
+}
+
+body.kbd-open .modal-card {
+  margin-top: 0 !important;
+  padding: 8px 14px !important;
+}
+
+/* Remove Ads ₩2,500 Top Pill, Shop Banner Box & Web Bottom Banner Bar */
+.adfree-pill {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.22), rgba(234, 88, 12, 0.28)) !important;
+  border-color: rgba(250, 204, 21, 0.65) !important;
+  color: #FEF08A !important;
+  cursor: pointer;
+}
+.adfree-pill.purchased {
+  background: rgba(34, 197, 94, 0.2) !important;
+  border-color: rgba(74, 222, 128, 0.55) !important;
+  color: #86EFAC !important;
+}
+
+.remove-ads-shop-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  margin: 6px 0;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.95));
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  text-align: left;
+}
+.remove-ads-shop-box.purchased {
+  border-color: rgba(74, 222, 128, 0.55);
+}
+.remove-ads-shop-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.remove-ads-shop-meta strong {
+  font-size: 13px;
+  color: #FEF08A;
+}
+.remove-ads-shop-meta small {
+  font-size: 11px;
+  color: #CBD5E1;
+}
+.remove-ads-shop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.remove-ads-buy-btn {
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid #FDE047;
+  background: linear-gradient(135deg, #F59E0B, #EA580C);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.remove-ads-buy-btn:disabled {
+  background: rgba(34, 197, 94, 0.25);
+  border-color: #4ADE80;
+  color: #86EFAC;
+  cursor: default;
+}
+.remove-ads-restore-btn {
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.85);
+  color: #CBD5E1;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bottom-ad-banner-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 42px;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 12px;
+  background: #050914;
+  border-top: 1px solid rgba(148, 163, 184, 0.28);
+  box-sizing: border-box;
+}
+.bottom-ad-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.ad-tag-badge {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #FDE047;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+.ad-house-copy {
+  color: #E2E8F0;
+  font-size: 11.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bottom-ad-remove-btn {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #FACC15;
+  background: #1E293B;
+  color: #FEF08A;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
 }

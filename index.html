@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles/main.css?v=83" />
+  <link rel="stylesheet" href="./styles/main.css?v=85" />
   <script type="importmap">
     {
       "imports": {
@@ -34,21 +34,23 @@
         </div>
       </div>
 
-      <!-- STEP 2: 첫 로그인 후 랭킹 아이디(닉네임) 설정 -->
+      <!-- STEP 2: 첫 로그인 후 랭킹 아이디(닉네임) 설정 (가로모드 키보드 팝업 시 상단 도킹으로 가림 완벽 차단) -->
       <div id="socialStepNickname" class="hidden">
         <div class="connected-account-pill">
           <span id="socialConnectedBadge">✅ Google 계정 연결됨</span>
           <button id="socialBackToProvidersBtn" type="button" class="social-switch-btn">계정 변경</button>
         </div>
-        <p class="modal-sub" style="margin:6px 0 8px;">랭킹과 대전에 표시될 <b>나만의 닉네임(랭킹 아이디)</b>을 정해주세요!</p>
-        <label class="profile-field" style="text-align:left; margin-bottom:6px;">
-          <span>🏷️ 랭킹 아이디 (닉네임 · 2~16자)</span>
-          <input id="socialLoginSchoolInput" type="text" maxlength="16" placeholder="사용할 닉네임 입력 (예: 번지스나이퍼)" autocomplete="off" />
-        </label>
-        <p id="socialLoginError" class="social-hint hidden" style="color:#FB7185; font-weight:700; margin:0 0 8px;">⚠️ 닉네임을 2자 이상 입력해 주세요!</p>
-        <button id="socialConfirmNickBtn" type="button" class="primary-fire-btn" style="width:100%; padding:11px 16px; font-size:15px;">
-          🏆 이 닉네임으로 로그인 &amp; 시작!
-        </button>
+        <p class="modal-sub nickname-guide-sub" style="margin:6px 0 8px;">랭킹과 대전에 표시될 <b>나만의 닉네임(랭킹 아이디)</b>을 정해주세요!</p>
+        <div class="nickname-entry-row">
+          <label class="profile-field nickname-field-wrap" style="text-align:left; margin-bottom:0;">
+            <span class="nickname-field-label">🏷️ 랭킹 아이디 (닉네임 · 2~16자)</span>
+            <input id="socialLoginSchoolInput" type="text" maxlength="16" inputmode="text" enterkeyhint="done" placeholder="사용할 닉네임 입력 (예: 번지스나이퍼)" autocomplete="off" />
+          </label>
+          <button id="socialConfirmNickBtn" type="button" class="primary-fire-btn nickname-submit-btn">
+            🏆 이 닉네임으로 로그인 &amp; 시작!
+          </button>
+        </div>
+        <p id="socialLoginError" class="social-hint hidden" style="color:#FB7185; font-weight:700; margin:6px 0 0;">⚠️ 닉네임을 2자 이상 입력해 주세요!</p>
       </div>
     </div>
   </div>
@@ -65,7 +67,8 @@
             🌱 Lv.1 견습 발명가 (0/100)
           </button>
           <span id="coinBalancePill" class="rank-pill coin-pill">🪙 500</span>
-          <button id="openShopBtn" type="button" class="rank-pill shop-pill">🛍️ 상점 · 🎰 황금오븐</button>
+          <button id="openShopBtn" type="button" class="rank-pill shop-pill">🛍️ 상점 · 🎰 오븐</button>
+          <button id="removeAdsTopBtn" type="button" class="rank-pill adfree-pill" title="하단 배너 및 전면 광고 영구 제거 (2,500원)">🚫 광고제거 ₩2,500</button>
         </div>
         <div class="lobby-profile-bar">
           <span id="profileSummaryText" class="profile-summary-text">🏫 내 소속 정보를 불러오는 중...</span>
@@ -714,6 +717,16 @@
       <p class="modal-kicker">100% NON-P2W COSMETIC BOUTIQUE</p>
       <h2 class="modal-title">🛍️ 볼탱이 코스메틱 상점</h2>
       <p id="shopCoinText" class="modal-sub" style="color:#FDE047; font-weight:700;">보유 코인: 🪙 500</p>
+      <div id="shopRemoveAdsBox" class="remove-ads-shop-box">
+        <div class="remove-ads-shop-meta">
+          <strong>🚫 하단 배너 · 전면 광고 영구 제거</strong>
+          <small>1회 결제로 모든 배너·전면 광고가 영구 제거되고 화면이 더 넓어집니다!</small>
+        </div>
+        <div class="remove-ads-shop-actions">
+          <button id="shopRemoveAdsBtn" type="button" class="remove-ads-buy-btn">₩2,500 구매</button>
+          <button id="shopRestoreAdsBtn" type="button" class="remove-ads-restore-btn">복원</button>
+        </div>
+      </div>
       <button id="goldenOvenGachaBtn" type="button" class="golden-oven-btn">🎰 황금 오븐 무료 뽑기 (오늘 3/3회 남음)</button>
       <p id="goldenOvenStatus" class="social-hint" style="min-height:18px; color:#A7F3D0;"></p>
       <div class="shop-tabs">
@@ -728,7 +741,16 @@
     </div>
   </div>
 
+  <!-- 9. 하단 배너 광고 바 (Android 앱에서는 네이티브 AdMob 배너로 표시, 웹에서는 AdSense/배너 슬롯 표시 · 2,500원 결제 시 영구 제거) -->
+  <footer id="webBottomBannerBar" class="bottom-ad-banner-bar hidden" aria-label="하단 배너 광고">
+    <div id="webBannerAdSlot" class="bottom-ad-slot">
+      <span class="ad-tag-badge">AD</span>
+      <span class="ad-house-copy">🥐 볼탱이 대전 시즌 랭킹전 오픈! 친구 초대하고 황금 오븐 무료 스킨 뽑기 도전!</span>
+    </div>
+    <button id="webBannerRemoveAdsBtn" type="button" class="bottom-ad-remove-btn">🚫 광고제거 ₩2,500</button>
+  </footer>
+
   <script src="./vendor/matter.min.js"></script>
-  <script type="module" src="./src/main.js?v=68"></script>
+  <script type="module" src="./src/main.js?v=71"></script>
 </body>
 </html>

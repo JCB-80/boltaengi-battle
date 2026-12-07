@@ -383,7 +383,7 @@ export class GameRenderer3D {
   resize() {
     const rect = this.parent.getBoundingClientRect();
     const cssW = Math.max(320, Math.round(rect.width || window.innerWidth));
-    const cssH = Math.max(200, Math.round(rect.height || window.innerHeight));
+    const cssH = Math.max(160, Math.round(rect.height || window.innerHeight));
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
     this.canvas.width = Math.round(cssW * dpr);
@@ -395,25 +395,104 @@ export class GameRenderer3D {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(cssW, cssH, false);
     this.camera.aspect = cssW / cssH;
-    // Edge-to-edge full-width zoom: fill 100% left-to-right width with playable bakery island
-    // (wx -14.25..+14.25 = world x 88..1512) and zoom in ~1.45x closer so characters & terrain are big and vivid!
-    const vFovRad = (this.camera.fov * Math.PI) / 180;
-    const tanHalf = Math.tan(vFovRad * 0.5);
-    const activeHalfW = 14.35;
-    const activeHalfH = 6.28;
-    const distW = activeHalfW / (tanHalf * Math.max(1.2, this.camera.aspect));
-    const distH = activeHalfH / tanHalf;
-    // Frame 100% horizontal bread terrain while keeping high peaks clear below top HUD
-    this.baseCamPos.z = Math.max(18.1, Math.min(21.2, Math.max(distW, distH))) + 0.25;
-    this.baseCamY = this.camera.aspect >= 2.0 ? 0.24 : 0.16;
-    this.baseCamPos.y = this.baseCamY;
     this.camera.updateProjectionMatrix();
+    this._recomputeViewportCameraDefaults();
 
     if (this.composer) {
       this.composer.setSize(cssW, cssH);
       if (this.bloomPass) this.bloomPass.setSize(cssW, cssH);
       if (this.smaaPass) this.smaaPass.setSize(cssW * dpr, cssH * dpr);
     }
+  }
+
+  _recomputeViewportCameraDefaults() {
+    const cssW = this.viewW || 1280;
+    const cssH = this.viewH || 720;
+    const aspect = Math.max(0.7, cssW / Math.max(160, cssH));
+    const vFovRad = (this.camera.fov * Math.PI) / 180;
+    const tanHalf = Math.tan(vFovRad * 0.5);
+    const activeHalfW = this._stageBounds?.halfSpanW ?? 14.35;
+    const activeHalfH = this._stageBounds?.halfSpanH ?? 6.2;
+    const topHudPx = cssH <= 300 ? 36 : cssH <= 440 ? 42 : 50;
+    const usableVertFrac = Math.max(0.72, 1 - (topHudPx / cssH) * 0.88);
+
+    // Distance to fit 100% horizontal playable island on ANY screen aspect (4:3, 16:9, 20:9, 21:9)
+    const distFitW = activeHalfW / (tanHalf * aspect);
+    // Distance to fit peak-to-sea vertically
+    const distFitH = activeHalfH / (tanHalf * usableVertFrac);
+    // Cap horizontal field on ultrawide phones so zero empty side air appears beyond the bread island
+    const maxNoSideGapHalfW = Math.min(15.55, activeHalfW + 0.9);
+    const distMaxNoSideGap = maxNoSideGapHalfW / (tanHalf * aspect);
+
+    let distFromPlane;
+    if (aspect <= 1.92) {
+      // Tablets, foldables, 16:9 desktops: ensure full left-to-right AND top-to-bottom fit without clipping
+      distFromPlane = Math.max(distFitW, distFitH);
+    } else {
+      // Wide smartphones (19.5:9 / 20:9 / with bottom banner): fill 100% width with playable terrain, optimized to screen height
+      distFromPlane = Math.min(distMaxNoSideGap, Math.max(distFitW, distFitH * 0.94));
+    }
+    this.baseCamPos.z = Math.max(14.6, Math.min(31.5, distFromPlane)) + 0.85;
+    this.baseCamY = this._stageBounds?.centerY ?? (aspect >= 2.0 ? 0.24 : 0.16);
+    this.baseCamPos.y = this.baseCamY;
+  }
+
+  _updateStageBoundsFromState(state) {
+    if (!state?.terrain) return;
+    const nowFrame = Math.round(this.time * 60);
+    if (this._stageBounds && this._stageBoundsPreset === state.terrain.preset && nowFrame - this._stageBoundsFrame < 24) {
+      return;
+    }
+    this._stageBoundsFrame = nowFrame;
+    this._stageBoundsPreset = state.terrain.preset;
+
+    let minX = 180;
+    let maxX = 1420;
+    let minTopY = 250;
+    let foundSolid = false;
+    for (let x = 48; x <= W - 48; x += 24) {
+      const sy = state.terrain.findTopSurface?.(x);
+      if (sy !== null && sy !== undefined && sy < WORLD.SEA_LEVEL - 14) {
+        if (!foundSolid) {
+          minX = x;
+          maxX = x;
+          minTopY = sy;
+          foundSolid = true;
+        } else {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (sy < minTopY) minTopY = sy;
+        }
+      }
+    }
+    let lowestActorY = WORLD.SEA_LEVEL - 28;
+    if (Array.isArray(state.carts)) {
+      for (const c of state.carts) {
+        if (!c?.alive) continue;
+        minX = Math.min(minX, Math.max(40, c.x - 95));
+        maxX = Math.max(maxX, Math.min(W - 40, c.x + 95));
+        minTopY = Math.min(minTopY, c.y - 42);
+        lowestActorY = Math.max(lowestActorY, Math.min(WORLD.SEA_LEVEL - 10, c.y + 48));
+      }
+    }
+    const left3D = wx(minX);
+    const right3D = wx(maxX);
+    const top3D = wy(Math.max(85, minTopY - 72));
+    const bot3D = wy(Math.min(WORLD.SEA_LEVEL - 8, Math.max(735, lowestActorY)));
+    const halfSpanW = Math.max(12.2, Math.min(14.85, (right3D - left3D) * 0.5 + 0.28));
+    const halfSpanH = Math.max(5.1, Math.min(6.75, (top3D - bot3D) * 0.5));
+    const cssH = this.viewH || 360;
+    const topHudBias = cssH <= 320 ? 0.65 : 0.36;
+
+    this._stageBounds = {
+      centerX: Math.max(-0.85, Math.min(0.85, (left3D + right3D) * 0.5)),
+      centerY: (top3D + bot3D) * 0.5 + topHudBias,
+      top3D,
+      bot3D,
+      halfSpanW,
+      halfSpanH,
+    };
+    this._recomputeViewportCameraDefaults();
   }
 
   worldToScreen(worldX, worldY, zPlane = 0.85) {
@@ -904,16 +983,28 @@ export class GameRenderer3D {
     }
 
     // 3. Sync 3D Bakery Terrain, Blocks, 20 Mochi Characters, Projectiles & 35% Slingshot Guide
+    this._updateStageBoundsFromState(state);
     this._syncTerrain(state.terrain);
     this._syncStructures(state.structures);
     this._syncCarts(state.carts, state.activeActor, state.dragState);
     this._syncProjectiles(state.projectiles);
     this._syncTrajectory(state.activeActor, state.dragState, state.wind || 0, state.weather || 'CLEAR');
 
-    // 4. Camera Shake + Dynamic High-Arc Projectile Follow + BUNGEE OUT! Cinematic Zoom
-    let targetCamX = 0;
+    // 4. Screen-Size Adaptive Camera Framing + Dynamic High-Arc Projectile Follow + BUNGEE OUT! Cinematic Zoom
+    let targetCamX = this._stageBounds?.centerX ?? 0;
     let targetCamY = this.baseCamY ?? 0.22;
     let targetCamZ = this.baseCamPos.z;
+    // On extra-wide screens (e.g. with bottom dock + banner ad), lift vertical framing so activeActor head + nameplate ALWAYS sit below top HUD!
+    if (this.camera.aspect > 2.05 && state.activeActor?.alive && (!state.projectiles || state.projectiles.length === 0)) {
+      const actorHeadTop3D = wy(state.activeActor.y - 112);
+      const actorFootBot3D = wy(state.activeActor.y + 42);
+      const vHalfVis = Math.max(3.5, (targetCamZ - 0.85) * Math.tan((this.camera.fov * Math.PI) / 360));
+      const lookY = targetCamY * 0.9;
+      const safeTop = lookY + vHalfVis * 0.52;
+      const safeBot = lookY - vHalfVis * 0.76;
+      if (actorHeadTop3D > safeTop) targetCamY += (actorHeadTop3D - safeTop) / 0.9;
+      else if (actorFootBot3D < safeBot) targetCamY += (actorFootBot3D - safeBot) / 0.9;
+    }
     if (Array.isArray(state.projectiles) && state.projectiles.length > 0) {
       const lead = state.projectiles[0];
       if (lead && Number.isFinite(lead.y) && lead.y < 245) {
@@ -940,7 +1031,7 @@ export class GameRenderer3D {
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.032;
       this.shake *= 0.85;
     }
-    this.camera.lookAt(this.camera.position.x * 0.55, this.camera.position.y * 0.72, 0);
+    this.camera.lookAt(this.camera.position.x * 0.55, this.camera.position.y * 0.9, 0);
 
     // 5. Render High-End PBR WebGL Scene (with UnrealBloom + SMAA) + Crisp 2D HUD Overlay
     if (this.composer) {

@@ -1,9 +1,9 @@
 // 말랑포포: 폭신폭신 공성전 — 메인 엔트리 및 입력·UI 바인딩
 import { CHARACTERS, CHARACTER_LIST, SHELLS, SKILL_MODES, WORLD } from './config.js?v=27';
 import { drawSpiritAvatar, drawPetMagnifierFrame } from './renderer.js?v=41';
-import { GameRenderer3D } from './renderer3d.js?v=11';
+import { GameRenderer3D } from './renderer3d.js?v=13';
 import { GameEngine } from './gameEngine.js?v=50';
-import { initBakeryCommercialUi } from './bakeryUi.js?v=10';
+import { initBakeryCommercialUi } from './bakeryUi.js?v=12';
 import {
   loadUserProfile,
   saveUserProfile,

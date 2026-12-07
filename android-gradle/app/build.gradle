@@ -1,0 +1,76 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = "com.boltaengi.battle"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId "com.boltaengi.battle"
+        minSdk = 24
+        targetSdk = 36
+        versionCode 7
+        versionName "2.2.0"
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv('BOLTAENGI_KEYSTORE_PATH') ?: 'H:/내 드라이브/20.스크래핑/구글안티그레비티작업용/PlayConsole_Keys/radam-upload-v2.jks'
+            def ksFile = file(ksPath)
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv('BOLTAENGI_KEYSTORE_PASS') ?: '@!@Tjgud6645'
+                keyAlias System.getenv('BOLTAENGI_KEY_ALIAS') ?: 'radam-upload-v2'
+                keyPassword System.getenv('BOLTAENGI_KEY_PASS') ?: '@!@Tjgud6645'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('syncWebAssets') {
+    doLast {
+        def repoRoot = rootProject.file('..')
+        def dstWeb = file('src/main/assets/web')
+        delete dstWeb
+        dstWeb.mkdirs()
+        ['src', 'styles', 'assets', 'vendor'].each { dirName ->
+            copy {
+                from new File(repoRoot, dirName)
+                exclude '**/desktop.ini', '**/Thumbs.db'
+                into new File(dstWeb, dirName)
+            }
+        }
+        ['index.html', 'privacy.html'].each { fileName ->
+            copy {
+                from new File(repoRoot, fileName)
+                into dstWeb
+            }
+        }
+    }
+}
+
+preBuild.dependsOn('syncWebAssets')
+
+dependencies {
+    implementation 'androidx.annotation:annotation:1.9.1'
+    implementation 'com.google.android.gms:play-services-ads:25.4.0'
+    implementation 'com.android.billingclient:billing:7.1.1'
+}

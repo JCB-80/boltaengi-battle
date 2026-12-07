@@ -12,3 +12,8 @@ build_out/
 qa_s22/
 __pycache__/
 *.pyc
+android-gradle/.gradle/
+android-gradle/build/
+android-gradle/app/build/
+android-gradle/app/src/main/assets/
+android-gradle/local.properties

@@ -887,4 +887,145 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
   };
 
   updateEconomyHud();
+
+  // 6) Landscape Soft-Keyboard Protection (Never let keyboard cover Nickname / Invite / Affiliation inputs!)
+  let focusedTextInput = null;
+  let nativeKeyboardOpen = false;
+
+  function syncKeyboardOpenClass() {
+    const vv = window.visualViewport;
+    const vvShrunk = Boolean(vv && window.innerHeight > 220 && vv.height < window.innerHeight * 0.82);
+    const activeTag = document.activeElement?.tagName;
+    const hasInputFocus = Boolean(
+      focusedTextInput ||
+      (activeTag === 'INPUT' && document.activeElement?.type !== 'range' && document.activeElement?.type !== 'radio' && document.activeElement?.type !== 'checkbox') ||
+      activeTag === 'TEXTAREA'
+    );
+    const kbdActive = Boolean(nativeKeyboardOpen || vvShrunk || (hasInputFocus && window.innerHeight <= 520));
+    document.body.classList.toggle('kbd-open', kbdActive);
+  }
+
+  window.__onBoltaengKeyboardState = (isOpen) => {
+    nativeKeyboardOpen = Boolean(isOpen);
+    syncKeyboardOpenClass();
+    window.dispatchEvent(new Event('resize'));
+  };
+
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'radio', 'checkbox', 'button', 'submit'].includes(t.type)))) {
+      focusedTextInput = t;
+      syncKeyboardOpenClass();
+      setTimeout(() => {
+        try { t.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } catch {}
+      }, 60);
+    }
+  });
+
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      const a = document.activeElement;
+      const stillInput = a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['range', 'radio', 'checkbox', 'button', 'submit'].includes(a.type)));
+      if (!stillInput) focusedTextInput = null;
+      syncKeyboardOpenClass();
+    }, 80);
+  });
+
+  window.visualViewport?.addEventListener('resize', syncKeyboardOpenClass);
+
+  // 7) Bottom Banner Ad + ₩2,500 Permanent Remove Ads (Native AdMob + Google Play Billing + Web Banner)
+  const ADS_REMOVED_KEY = 'boltaengi_ads_removed_v1';
+  const removeAdsTopBtn = document.getElementById('removeAdsTopBtn');
+  const shopRemoveAdsBox = document.getElementById('shopRemoveAdsBox');
+  const shopRemoveAdsBtn = document.getElementById('shopRemoveAdsBtn');
+  const shopRestoreAdsBtn = document.getElementById('shopRestoreAdsBtn');
+  const webBottomBannerBar = document.getElementById('webBottomBannerBar');
+  const webBannerRemoveAdsBtn = document.getElementById('webBannerRemoveAdsBtn');
+
+  function checkIsAdsRemoved() {
+    try {
+      if (typeof window.AndroidBridge?.isAdsRemoved === 'function' && window.AndroidBridge.isAdsRemoved()) {
+        localStorage.setItem(ADS_REMOVED_KEY, '1');
+        return true;
+      }
+      return localStorage.getItem(ADS_REMOVED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function getFormattedRemoveAdsPrice() {
+    try {
+      if (typeof window.AndroidBridge?.getRemoveAdsPrice === 'function') {
+        const p = window.AndroidBridge.getRemoveAdsPrice();
+        if (p) return p;
+      }
+    } catch {}
+    return '₩2,500';
+  }
+
+  function syncRemoveAdsUi() {
+    const removed = checkIsAdsRemoved();
+    const isNativeAndroid = Boolean(window.AndroidBridge);
+    const priceTxt = getFormattedRemoveAdsPrice();
+
+    // On Android, MainActivity renders the native AdMob bottom banner bar directly below WebView.
+    // On Web/Browser, show #webBottomBannerBar unless ads are removed!
+    const showWebBanner = !isNativeAndroid && !removed;
+    if (webBottomBannerBar) {
+      webBottomBannerBar.classList.toggle('hidden', !showWebBanner);
+    }
+    document.body.classList.toggle('has-web-bottom-banner', showWebBanner);
+
+    if (removeAdsTopBtn) {
+      if (removed) {
+        removeAdsTopBtn.textContent = '✅ 광고제거됨';
+        removeAdsTopBtn.classList.add('purchased');
+      } else {
+        removeAdsTopBtn.textContent = `🚫 광고제거 ${priceTxt}`;
+        removeAdsTopBtn.classList.remove('purchased');
+      }
+    }
+    if (shopRemoveAdsBtn) {
+      shopRemoveAdsBtn.disabled = removed;
+      shopRemoveAdsBtn.textContent = removed ? '✅ 영구 적용됨' : `${priceTxt} 구매`;
+    }
+    if (shopRemoveAdsBox) {
+      shopRemoveAdsBox.classList.toggle('purchased', removed);
+    }
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  function triggerRemoveAdsPurchase() {
+    engine.audio.ensureContext();
+    if (checkIsAdsRemoved()) {
+      if (el.goldenOvenStatus) el.goldenOvenStatus.textContent = '✅ 이미 배너·전면 광고 영구 제거가 적용되어 있습니다!';
+      return;
+    }
+    if (typeof window.AndroidBridge?.purchaseRemoveAds === 'function') {
+      window.AndroidBridge.purchaseRemoveAds();
+      return;
+    }
+    window.alert('🚫 배너·전면 광고 영구 제거 (₩2,500)\nGoogle Play 스토어에서 설치한 《볼탱이 대전》 앱에서 ₩2,500 인앱 결제로 모든 배너 및 전면 광고를 영구 제거할 수 있습니다.');
+  }
+
+  window.__onBoltaengAdsRemoved = (removed) => {
+    try {
+      if (removed) localStorage.setItem(ADS_REMOVED_KEY, '1');
+      else localStorage.removeItem(ADS_REMOVED_KEY);
+    } catch {}
+    syncRemoveAdsUi();
+  };
+
+  removeAdsTopBtn?.addEventListener('click', triggerRemoveAdsPurchase);
+  shopRemoveAdsBtn?.addEventListener('click', triggerRemoveAdsPurchase);
+  webBannerRemoveAdsBtn?.addEventListener('click', triggerRemoveAdsPurchase);
+  shopRestoreAdsBtn?.addEventListener('click', () => {
+    if (typeof window.AndroidBridge?.restorePurchases === 'function') {
+      window.AndroidBridge.restorePurchases();
+      if (el.goldenOvenStatus) el.goldenOvenStatus.textContent = '🔄 Google Play 구매 내역을 확인하고 있습니다...';
+    }
+  });
+
+  syncRemoveAdsUi();
 }
