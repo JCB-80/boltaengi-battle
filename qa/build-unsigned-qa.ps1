@@ -32,6 +32,17 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Push-Location -LiteralPath $dex
 try { & jar uf (Join-Path $out 'unaligned.apk') 'classes.dex' } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+python -c "
+import zipfile, os
+src = os.path.join(r'$out', 'unaligned.apk')
+tmp = src + '.tmp'
+with zipfile.ZipFile(src, 'r') as zin, zipfile.ZipFile(tmp, 'w') as zout:
+    for item in zin.infolist():
+        data = zin.read(item.filename)
+        item.filename = item.filename.replace('\\\\', '/')
+        zout.writestr(item, data, compress_type=item.compress_type)
+os.replace(tmp, src)
+"
 $apk = Join-Path $out 'boltaengi-multiplayer-unsigned-qa.apk'
 & $zipalign -f 4 (Join-Path $out 'unaligned.apk') $apk
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -192,8 +192,24 @@ export class OnlineBattleClient {
     }
   }
 
+  _getAppAttestationHeader() {
+    if (typeof window === 'undefined' || !window.AndroidBridge || typeof window.AndroidBridge.getAppAttestation !== 'function') {
+      return null;
+    }
+    const raw = window.AndroidBridge.getAppAttestation();
+    let info;
+    try { info = JSON.parse(raw); } catch { throw new Error('CLONED_APP_BLOCKED'); }
+    const sha = String(info.certSha256 || '').toUpperCase();
+    if (info.cloned || info.userId !== 0 || info.packageName !== 'com.boltaengi.battle' || sha.length !== 64) {
+      throw new Error(info.cloneReason || '복제되거나 변조된 앱에서는 서버에 참여할 수 없습니다.');
+    }
+    return raw;
+  }
+
   async _post(url, body = {}, useAuth = false) {
+    const att = this._getAppAttestationHeader();
     const headers = { 'Content-Type': 'application/json' };
+    if (att) headers['X-App-Attestation'] = att;
     if (useAuth && this.token) headers.Authorization = `Bearer ${this.token}`;
     const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
     const data = await res.json();
@@ -202,7 +218,9 @@ export class OnlineBattleClient {
   }
 
   async _get(url) {
+    const att = this._getAppAttestationHeader();
     const headers = {};
+    if (att) headers['X-App-Attestation'] = att;
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);

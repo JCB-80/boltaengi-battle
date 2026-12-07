@@ -7,11 +7,14 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.View;
@@ -159,6 +162,79 @@ public class MainActivity extends Activity {
                 }
                 hideSystemBars();
             });
+        }
+
+        @JavascriptInterface
+        public String getAppAttestation() {
+            org.json.JSONObject obj = new org.json.JSONObject();
+            try {
+                String pkg = getPackageName();
+                int userId = Process.myUid() / 100000;
+                String filesDir = getFilesDir().getAbsolutePath();
+                String certSha256 = getSigningCertSha256();
+                boolean cloned = false;
+                String cloneReason = "";
+                if (!"com.boltaengi.battle".equals(pkg)) {
+                    cloned = true;
+                    cloneReason = "패키지 이름이 변조되었습니다: " + pkg;
+                } else if (userId != 0) {
+                    cloned = true;
+                    cloneReason = "복제 앱/듀얼 메신저 프로필(userId=" + userId + ")이 감지되었습니다.";
+                } else {
+                    String lowerDir = filesDir.toLowerCase(java.util.Locale.ROOT);
+                    String[] markers = {"parallel", "dual", "virtual", "clone", "multi", "lbe", "dkplugin", "va_", "xposed", "shelter", "island"};
+                    for (String m : markers) {
+                        if (lowerDir.contains(m)) {
+                            cloned = true;
+                            cloneReason = "가상/복제 앱 컨테이너(" + m + ")가 감지되었습니다.";
+                            break;
+                        }
+                    }
+                    if (!cloned && !filesDir.startsWith("/data/user/0/" + pkg) && !filesDir.startsWith("/data/data/" + pkg)) {
+                        cloned = true;
+                        cloneReason = "비정상 앱 데이터 경로가 감지되었습니다.";
+                    }
+                }
+                obj.put("packageName", pkg);
+                obj.put("certSha256", certSha256);
+                obj.put("userId", userId);
+                obj.put("cloned", cloned);
+                obj.put("cloneReason", cloneReason);
+            } catch (Exception e) {
+                try {
+                    obj.put("cloned", true);
+                    obj.put("cloneReason", "무결성 검사 오류");
+                } catch (Exception ignored) {}
+            }
+            return obj.toString();
+        }
+
+        private String getSigningCertSha256() {
+            try {
+                PackageManager pm = getPackageManager();
+                String pkg = getPackageName();
+                Signature[] sigs = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                    if (pi.signingInfo != null) {
+                        sigs = pi.signingInfo.hasMultipleSigners()
+                            ? pi.signingInfo.getApkContentsSigners()
+                            : pi.signingInfo.getSigningCertificateHistory();
+                    }
+                } else {
+                    @SuppressWarnings("deprecation")
+                    PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                    sigs = pi.signatures;
+                }
+                if (sigs == null || sigs.length == 0) return "";
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] digest = md.digest(sigs[0].toByteArray());
+                StringBuilder sb = new StringBuilder();
+                for (byte b : digest) sb.append(String.format("%02X", b));
+                return sb.toString();
+            } catch (Exception e) {
+                return "";
+            }
         }
 
         @JavascriptInterface

@@ -37,9 +37,10 @@ export function initRoomVoice({ onlineClient }) {
     return next;
   }
   async function request(ctx, body, after = 0, keepalive = false) {
+    const att = typeof onlineClient?._getAppAttestationHeader === 'function' ? onlineClient._getAppAttestationHeader() : null;
     const url = `/api/battle/rooms/${encodeURIComponent(ctx.roomId)}/voice` + (body ? '' : `?after=${after}`);
     const response = await fetch(url, {method: body ? 'POST' : 'GET', cache: 'no-store', keepalive,
-      headers: {Authorization: `Bearer ${ctx.token}`, ...(body ? {'Content-Type': 'application/json'} : {})},
+      headers: {Authorization: `Bearer ${ctx.token}`, ...(att ? {'X-App-Attestation': att} : {}), ...(body ? {'Content-Type': 'application/json'} : {})},
       ...(body ? {body: JSON.stringify(body)} : {})});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `HTTP_${response.status}`);
