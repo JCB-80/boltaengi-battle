@@ -3932,3 +3932,234 @@ html, body {
 .voice-peer-row button { flex: 0 0 auto; padding: 4px 8px; }
 .voice-report-label { margin-right: 6px; }
 .voice-card .network-select { padding: 4px 7px; }
+
+/* ============================================================
+   v2.1.0 EDGE-TO-EDGE FULLSCREEN + ENLARGED STAGE + 1-TAP LOGIN
+   ============================================================ */
+html, body, .app-shell {
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 1-Tap Device Account Login (Google / Kakao / Apple -> Nickname Ranking ID) */
+.social-login-card {
+  width: min(680px, 94vw) !important;
+  max-width: 680px !important;
+  padding: 20px 24px !important;
+  border-radius: 22px !important;
+}
+
+.social-oauth-stack.three-providers {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  margin-top: 10px !important;
+}
+
+@media (max-width: 560px) and (orientation: portrait) {
+  .social-oauth-stack.three-providers {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.social-oauth-stack.three-providers .social-oauth-btn {
+  padding: 14px 12px !important;
+  font-size: 14.5px !important;
+  font-weight: 900 !important;
+  border-radius: 15px !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35) !important;
+}
+
+.connected-account-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px auto 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1.5px solid rgba(74, 222, 128, 0.55);
+  color: #86EFAC;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.social-switch-btn {
+  display: inline-block;
+  margin-top: 9px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.55);
+  color: #CBD5E1;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.social-switch-btn:hover {
+  border-color: #FACC15;
+  color: #FEF08A;
+}
+
+/* Full-Width Landscape Lobby using 100% of left/right smartphone width */
+@media (orientation: landscape), (min-width: 680px) {
+  .lobby-screen {
+    padding: 6px 8px !important;
+  }
+  .lobby-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    padding: 10px 16px !important;
+    border-radius: 16px !important;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.18fr) !important;
+    column-gap: 16px !important;
+  }
+  .lobby-profile-bar .profile-summary-text {
+    display: inline-block !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    color: #FEF08A !important;
+    max-width: 145px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  .lobby-header {
+    gap: 4px !important;
+    min-width: 0 !important;
+  }
+  .lobby-title {
+    font-size: clamp(15px, 2vw, 21px) !important;
+    margin-right: 2px !important;
+  }
+  .lobby-top-pills {
+    gap: 4px !important;
+    min-width: 0 !important;
+  }
+  .lobby-top-pills .rank-pill {
+    padding: 3px 6px !important;
+    font-size: 10px !important;
+    white-space: nowrap !important;
+  }
+  #rankBadgeBtn {
+    max-width: 124px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .lobby-profile-bar {
+    gap: 3px !important;
+    padding: 2px 5px !important;
+    min-width: 0 !important;
+    flex: 0 1 auto !important;
+  }
+  .lobby-profile-bar .profile-edit-btn {
+    padding: 3px 5px !important;
+    font-size: 9.5px !important;
+    white-space: nowrap !important;
+  }
+  .hero-mode-card {
+    padding: 10px 8px !important;
+  }
+  .hero-mode-card .hero-card-ico { font-size: 21px !important; }
+  .hero-mode-card strong { font-size: 13px !important; }
+  .hero-mode-card small { font-size: 10.5px !important; }
+  .char-card-btn img,
+  .char-card-btn canvas {
+    width: 46px !important;
+    height: 46px !important;
+  }
+  .char-card-name {
+    font-size: 10.5px !important;
+  }
+  .lobby-start-btn {
+    padding: 12px 18px !important;
+    font-size: 16px !important;
+  }
+}
+
+/* 100% Left-to-Right Edge-to-Edge Battle Screen + Larger Clearer Controls */
+#gameScreen:not(.hidden) {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#gameScreen .stage-wrap,
+#gameScreen .canvas-frame {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#gameScreen .floating-bottom-hp-hud {
+  left: 8px !important;
+  top: 5px !important;
+  max-width: min(275px, 35vw) !important;
+  padding: 4px 8px !important;
+  gap: 5px !important;
+}
+#gameScreen .floating-bottom-hp-hud .hud-avatar {
+  width: 25px !important;
+  height: 25px !important;
+}
+#gameScreen .floating-bottom-hp-hud .hud-p-name {
+  font-size: 10.5px !important;
+}
+#gameScreen .floating-bottom-hp-hud .hud-hp-badge {
+  font-size: 9.5px !important;
+}
+#gameScreen .floating-top-hud {
+  top: 5px !important;
+  left: 55% !important;
+  transform: translateX(-50%) !important;
+}
+
+#gameScreen .floating-top-actions {
+  right: 10px !important;
+  top: 6px !important;
+}
+
+#gameScreen .floating-corner-card.left {
+  left: 10px !important;
+  bottom: 8px !important;
+  padding: 6px 12px !important;
+}
+#gameScreen .floating-corner-card.right {
+  right: 10px !important;
+  bottom: 8px !important;
+  padding: 6px 12px !important;
+}
+#gameScreen .floating-corner-card .corner-val {
+  font-size: 13.5px !important;
+}
+
+#gameScreen .control-dock.slim-dock {
+  padding: 5px 12px !important;
+  gap: 10px !important;
+}
+#gameScreen .slim-dock .step-btn {
+  min-width: 44px !important;
+  min-height: 36px !important;
+  font-size: 14px !important;
+}
+#gameScreen .slim-dock .slim-fire-btn {
+  min-width: 102px !important;
+  min-height: 38px !important;
+  font-size: 13.5px !important;
+  padding: 8px 16px !important;
+}

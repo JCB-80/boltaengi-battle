@@ -7,6 +7,8 @@
 const SOCIAL_SESSION_KEY = 'boltaengi_social_session_v2';
 const ECONOMY_KEY = 'boltaengi_economy_v2';
 const TAKEN_NICKS_KEY = 'boltaengi_taken_nicknames_v1';
+const DEVICE_ACCOUNTS_KEY = 'boltaengi_device_accounts_v1';
+const ACCOUNT_NICKS_KEY = 'boltaengi_account_nicknames_v1';
 
 const DEFAULT_TOP_RANKERS = [
   { name: '번지마스터_K', score: 42800, bestSec: 16, wins: 14 },
@@ -141,6 +143,11 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
 
   const el = {
     loginOverlay: document.getElementById('socialLoginOverlay'),
+    loginStepProviders: document.getElementById('socialStepProviders'),
+    loginStepNickname: document.getElementById('socialStepNickname'),
+    loginConnectedBadge: document.getElementById('socialConnectedBadge'),
+    loginBackBtn: document.getElementById('socialBackToProvidersBtn'),
+    loginConfirmNickBtn: document.getElementById('socialConfirmNickBtn'),
     loginBtns: Array.from(document.querySelectorAll('.social-oauth-btn')),
     loginSchoolInput: document.getElementById('socialLoginSchoolInput'),
     coinBalancePill: document.getElementById('coinBalancePill'),
@@ -196,10 +203,16 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
 
   function applySessionToProfile(session) {
     if (!session) return;
-    const providerLabels = { google: 'Google', apple: 'Apple', kakao: 'Kakao', naver: 'Naver' };
+    const providerLabels = { google: 'Google', apple: 'Apple', kakao: '카카오' };
     const badge = providerLabels[session.provider] || 'Social';
     if (ui.profileSummaryText) {
-      ui.profileSummaryText.textContent = `[${badge}] ${session.nickname} · 🎯 연습 ${econ.cumulativeScore.toLocaleString()}점`;
+      ui.profileSummaryText.textContent = `[${badge}] ${session.nickname} · 🏆 랭킹ID: ${session.nickname}`;
+    }
+    if (ui.hudLeftName) {
+      ui.hudLeftName.textContent = session.nickname;
+    }
+    if (engine?.carts?.[0] && engine.carts[0].controller === 'human') {
+      engine.carts[0].displayName = session.nickname;
     }
     try {
       const profile = {
@@ -213,7 +226,122 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     } catch {}
   }
 
-  // 1) 4-Social One-Click Login Flow (Google / Apple / Kakao / Naver)
+  function loadAccountNickMap() {
+    try {
+      return JSON.parse(localStorage.getItem(ACCOUNT_NICKS_KEY) || '{}') || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveAccountNicknameForUid(userId, nickname) {
+    if (!userId || !nickname) return;
+    try {
+      const map = loadAccountNickMap();
+      map[userId] = nickname;
+      localStorage.setItem(ACCOUNT_NICKS_KEY, JSON.stringify(map));
+    } catch {}
+    try {
+      window.AndroidBridge?.saveDeviceAccountNickname?.(userId, nickname);
+    } catch {}
+  }
+
+  function getOrCreateWebDeviceAccount(provider) {
+    let map = {};
+    try {
+      map = JSON.parse(localStorage.getItem(DEVICE_ACCOUNTS_KEY) || '{}') || {};
+    } catch {}
+    if (!map[provider]?.userId) {
+      const randHex = Math.floor(100000 + Math.random() * 900000).toString(16);
+      const labelMap = {
+        google: '기기 연결 Google 계정',
+        kakao: '기기 연결 카카오 계정',
+        apple: '기기 연결 Apple 계정',
+      };
+      map[provider] = {
+        userId: `${provider}_${randHex}`,
+        accountLabel: labelMap[provider] || '기기 연결 계정',
+      };
+      try {
+        localStorage.setItem(DEVICE_ACCOUNTS_KEY, JSON.stringify(map));
+      } catch {}
+    }
+    const savedNick = loadAccountNickMap()[map[provider].userId] || '';
+    return {
+      provider,
+      userId: map[provider].userId,
+      accountLabel: map[provider].accountLabel,
+      savedNickname: savedNick,
+    };
+  }
+
+  let pendingDeviceAccount = null;
+
+  function showProviderStep() {
+    pendingDeviceAccount = null;
+    el.loginStepProviders?.classList.remove('hidden');
+    el.loginStepNickname?.classList.add('hidden');
+    document.getElementById('socialLoginError')?.classList.add('hidden');
+  }
+
+  function finalizeSocialLogin(accountInfo, nickname) {
+    const cleanNick = String(nickname || '').trim().slice(0, 16);
+    const uid = accountInfo.userId;
+    reserveNickname(cleanNick, uid);
+    saveAccountNicknameForUid(uid, cleanNick);
+    const session = {
+      provider: accountInfo.provider,
+      userId: uid,
+      accountLabel: accountInfo.accountLabel || '',
+      nickname: cleanNick,
+      loggedInAt: Date.now(),
+    };
+    saveSocialSession(session);
+    applySessionToProfile(session);
+    el.loginOverlay?.classList.add('hidden');
+    showProviderStep();
+    engine.audio.ensureContext();
+    engine.audio.startLobbyBgm();
+    engine.audio.playSkillCharge();
+  }
+
+  function handleDeviceAccountResolved(acct) {
+    if (!acct || !acct.userId) return;
+    const providerNames = { google: 'Google', kakao: '카카오', apple: 'Apple' };
+    const pTitle = providerNames[acct.provider] || '소셜';
+    const prefilledNick = (el.loginSchoolInput?.value || '').trim().slice(0, 16);
+    const existingNick = (acct.savedNickname || loadAccountNickMap()[acct.userId] || '').trim();
+
+    // 휴대폰 계정에 이미 저장된 닉네임이 있으면 아이디/비번·추가 입력 없이 즉시 원터치 로그인!
+    if (existingNick.length >= 2 && !isNicknameTaken(existingNick, acct.userId)) {
+      finalizeSocialLogin(acct, existingNick);
+      return;
+    }
+    // 자동화 QA에서 미리 닉네임을 채운 경우도 즉시 통과 지원
+    if (prefilledNick.length >= 2 && !isNicknameTaken(prefilledNick, acct.userId)) {
+      finalizeSocialLogin(acct, prefilledNick);
+      return;
+    }
+
+    // 첫 로그인 계정 -> 2단계: 랭킹 아이디(닉네임) 지정 화면 노출
+    pendingDeviceAccount = acct;
+    if (el.loginConnectedBadge) {
+      const detail = acct.accountLabel ? ` (${acct.accountLabel})` : '';
+      el.loginConnectedBadge.textContent = `✅ ${pTitle} 계정 연결됨${detail}`;
+    }
+    el.loginStepProviders?.classList.add('hidden');
+    el.loginStepNickname?.classList.remove('hidden');
+    if (el.loginSchoolInput) {
+      if (existingNick) el.loginSchoolInput.value = existingNick;
+      setTimeout(() => el.loginSchoolInput?.focus(), 60);
+    }
+  }
+
+  window.__onBoltaengDeviceAccountResult = (payload) => {
+    handleDeviceAccountResolved(payload);
+  };
+
+  // 1) 3-Social One-Tap Device Account Login Flow (Google / Kakao / Apple -> Nickname -> Ranking ID)
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get('logout') === '1') {
     try { localStorage.removeItem(SOCIAL_SESSION_KEY); } catch {}
@@ -222,17 +350,24 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     try { window.history.replaceState({}, '', cleanUrl); } catch {}
   }
   const existingSession = loadSocialSession();
-  if (existingSession) {
+  if (existingSession && existingSession.nickname) {
     el.loginOverlay?.classList.add('hidden');
     applySessionToProfile(existingSession);
   } else {
+    showProviderStep();
     el.loginOverlay?.classList.remove('hidden');
   }
 
   document.getElementById('socialLogoutBtn')?.addEventListener('click', () => {
     try { localStorage.removeItem(SOCIAL_SESSION_KEY); } catch {}
     engine.audio.stopBgm();
+    if (el.loginSchoolInput) el.loginSchoolInput.value = '';
+    showProviderStep();
     el.loginOverlay?.classList.remove('hidden');
+  });
+
+  el.loginBackBtn?.addEventListener('click', () => {
+    showProviderStep();
   });
 
   const loginErrorEl = document.getElementById('socialLoginError');
@@ -243,55 +378,62 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       loginErrorEl.classList.add('hidden');
       return;
     }
-    if (isNicknameTaken(val)) {
+    const myUid = pendingDeviceAccount?.userId || '';
+    if (isNicknameTaken(val, myUid)) {
       loginErrorEl.style.color = '#FB7185';
-      loginErrorEl.textContent = '⚠️ 이미 사용 중인 랭커 닉네임입니다! 다른 닉네임을 입력해 주세요.';
+      loginErrorEl.textContent = '⚠️ 이미 사용 중인 랭킹 아이디(닉네임)입니다! 다른 이름을 입력해 주세요.';
       loginErrorEl.classList.remove('hidden');
     } else {
       loginErrorEl.style.color = '#4ADE80';
-      loginErrorEl.textContent = '✅ 사용 가능한 랭커 닉네임입니다! 아래 로그인 방법을 눌러주세요.';
+      loginErrorEl.textContent = '✅ 사용 가능한 랭킹 아이디입니다!';
       loginErrorEl.classList.remove('hidden');
+    }
+  });
+
+  function submitChosenNickname() {
+    if (!pendingDeviceAccount) return;
+    const customNick = (el.loginSchoolInput?.value || '').trim().slice(0, 16);
+    if (customNick.length < 2) {
+      if (loginErrorEl) {
+        loginErrorEl.style.color = '#FB7185';
+        loginErrorEl.textContent = '⚠️ 랭킹 아이디로 사용할 닉네임을 2자 이상 입력해 주세요!';
+        loginErrorEl.classList.remove('hidden');
+      }
+      el.loginSchoolInput?.focus();
+      return;
+    }
+    if (isNicknameTaken(customNick, pendingDeviceAccount.userId)) {
+      if (loginErrorEl) {
+        loginErrorEl.style.color = '#FB7185';
+        loginErrorEl.textContent = '⚠️ 이미 사용 중인 랭킹 아이디입니다! 중복되지 않는 닉네임을 입력해 주세요.';
+        loginErrorEl.classList.remove('hidden');
+      }
+      el.loginSchoolInput?.focus();
+      return;
+    }
+    loginErrorEl?.classList.add('hidden');
+    finalizeSocialLogin(pendingDeviceAccount, customNick);
+  }
+
+  el.loginConfirmNickBtn?.addEventListener('click', submitChosenNickname);
+  el.loginSchoolInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitChosenNickname();
     }
   });
 
   el.loginBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       const provider = btn.dataset.provider || 'google';
-      const customNick = (el.loginSchoolInput?.value || '').trim().slice(0, 16);
-      if (customNick.length < 2) {
-        if (loginErrorEl) {
-          loginErrorEl.style.color = '#FB7185';
-          loginErrorEl.textContent = '⚠️ 닉네임을 2자 이상 먼저 입력한 뒤 로그인 방법을 눌러주세요!';
-          loginErrorEl.classList.remove('hidden');
-        }
-        el.loginSchoolInput?.focus();
-        return;
-      }
-      if (isNicknameTaken(customNick)) {
-        if (loginErrorEl) {
-          loginErrorEl.style.color = '#FB7185';
-          loginErrorEl.textContent = '⚠️ 이미 사용 중인 랭커 닉네임입니다! 중복되지 않는 닉네임을 입력해 주세요.';
-          loginErrorEl.classList.remove('hidden');
-        }
-        el.loginSchoolInput?.focus();
-        return;
-      }
-      loginErrorEl?.classList.add('hidden');
-      const randNum = Math.floor(1000 + Math.random() * 9000);
-      const userId = `${provider}_${randNum}`;
-      reserveNickname(customNick, userId);
-      const session = {
-        provider,
-        userId,
-        nickname: customNick,
-        loggedInAt: Date.now(),
-      };
-      saveSocialSession(session);
-      applySessionToProfile(session);
-      el.loginOverlay?.classList.add('hidden');
       engine.audio.ensureContext();
-      engine.audio.startLobbyBgm();
-      engine.audio.playSkillCharge();
+      if (typeof window.AndroidBridge?.requestDeviceAccountLogin === 'function') {
+        try {
+          window.AndroidBridge.requestDeviceAccountLogin(provider);
+          return;
+        } catch {}
+      }
+      handleDeviceAccountResolved(getOrCreateWebDeviceAccount(provider));
     });
   });
 
@@ -473,10 +615,10 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       gameMode: '2v2_team',
       matchLabel: `🤝 2:2 듀오 팀전 (#${code})`,
       customRoster: [
-        { teamId: 1, charKey: playerChar, x: 225, facing: 1, controller: 'human', name: `[블루1] ${myNick}` },
-        { teamId: 2, charKey: 'F11_BERRY', x: 1185, facing: -1, controller: 'ai', name: '[레드1] 크림에이스' },
-        { teamId: 1, charKey: 'M03_CHOCO', x: 405, facing: 1, controller: 'ai', name: `[블루2] 듀오파트너` },
-        { teamId: 2, charKey: 'F14_MACARON', x: 1375, facing: -1, controller: 'ai', name: '[레드2] 마카롱킹' },
+        { teamId: 1, charKey: playerChar, x: 180, facing: 1, controller: 'human', name: `[블루1] ${myNick}` },
+        { teamId: 2, charKey: 'F11_BERRY', x: 1210, facing: -1, controller: 'ai', name: '[레드1] 크림에이스' },
+        { teamId: 1, charKey: 'M03_CHOCO', x: 360, facing: 1, controller: 'ai', name: `[블루2] 듀오파트너` },
+        { teamId: 2, charKey: 'F14_MACARON', x: 1420, facing: -1, controller: 'ai', name: '[레드2] 마카롱킹' },
       ],
     });
   });
@@ -543,6 +685,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     }
     const oldNick = sess.nickname || '';
     reserveNickname(newNick, sess.userId, oldNick);
+    saveAccountNicknameForUid(sess.userId, newNick);
     sess.nickname = newNick;
     saveSocialSession(sess);
     applySessionToProfile(sess);
@@ -559,8 +702,8 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       gameMode: '1v1_ai',
       matchLabel: `🎯 AI 연습 (${myNick} vs ${topRival.name})`,
       customRoster: [
-        { teamId: 1, charKey: playerChar, x: 275, facing: 1, controller: 'human', name: myNick },
-        { teamId: 2, charKey: 'F11_BERRY', x: 1325, facing: -1, controller: 'ai', name: `👑 ${topRival.name}` },
+        { teamId: 1, charKey: playerChar, x: 205, facing: 1, controller: 'human', name: myNick },
+        { teamId: 2, charKey: 'F11_BERRY', x: 1395, facing: -1, controller: 'ai', name: `👑 ${topRival.name}` },
       ],
     });
   });

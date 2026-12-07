@@ -104,6 +104,16 @@ export class GameEngine {
     };
   }
 
+  getSavedPlayerNick() {
+    try {
+      const sess = JSON.parse(localStorage.getItem('boltaengi_social_session_v2') || 'null');
+      if (sess?.nickname && String(sess.nickname).trim()) return String(sess.nickname).trim();
+      const prof = JSON.parse(localStorage.getItem('puffpuff_user_profile_v1') || 'null');
+      if (prof?.nickname && String(prof.nickname).trim()) return String(prof.nickname).trim();
+    } catch {}
+    return '';
+  }
+
   /**
    * 선택한 대전 모드(1:1, 1:1:1, 4인 난투, 2:2 팀전)에 맞춰 참가자 슬롯을 생성합니다.
    */
@@ -113,40 +123,41 @@ export class GameEngine {
     const c1 = pick(0);
     const c2 = pick(1) === c1 ? pick(2) : pick(1);
     const c3 = pick(3) === c1 || pick(3) === c2 ? pick(4) : pick(3);
+    const myNick = this.getSavedPlayerNick() || CHARACTERS[playerChar].name;
 
     if (mode === '1v1_local') {
       return [
-        { teamId: 1, charKey: playerChar, x: 265, facing: 1, controller: 'human', name: `1P ${CHARACTERS[playerChar].name}` },
-        { teamId: 2, charKey: c1, x: 1335, facing: -1, controller: 'human', name: `2P ${CHARACTERS[c1].name}` },
+        { teamId: 1, charKey: playerChar, x: 205, facing: 1, controller: 'human', name: `1P ${myNick}` },
+        { teamId: 2, charKey: c1, x: 1395, facing: -1, controller: 'human', name: `2P ${CHARACTERS[c1].name}` },
       ];
     }
     if (mode === '1v1v1_ffa') {
       return [
-        { teamId: 1, charKey: playerChar, x: 235, facing: 1, controller: 'human', name: `나 (${CHARACTERS[playerChar].name})` },
+        { teamId: 1, charKey: playerChar, x: 185, facing: 1, controller: 'human', name: myNick },
         { teamId: 2, charKey: c1, x: 800, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c1].name}` },
-        { teamId: 3, charKey: c2, x: 1365, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c2].name}` },
+        { teamId: 3, charKey: c2, x: 1415, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c2].name}` },
       ];
     }
     if (mode === '4p_ffa') {
       return [
-        { teamId: 1, charKey: playerChar, x: 215, facing: 1, controller: 'human', name: `나 (${CHARACTERS[playerChar].name})` },
-        { teamId: 2, charKey: c1, x: 640, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c1].name}` },
-        { teamId: 3, charKey: c2, x: 980, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c2].name}` },
-        { teamId: 4, charKey: c3, x: 1385, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c3].name}` },
+        { teamId: 1, charKey: playerChar, x: 175, facing: 1, controller: 'human', name: myNick },
+        { teamId: 2, charKey: c1, x: 610, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c1].name}` },
+        { teamId: 3, charKey: c2, x: 990, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c2].name}` },
+        { teamId: 4, charKey: c3, x: 1425, facing: -1, controller: 'ai', name: `AI ${CHARACTERS[c3].name}` },
       ];
     }
     if (mode === '2v2_team') {
       return [
-        { teamId: 1, charKey: playerChar, x: 225, facing: 1, controller: 'human', name: `[A팀] 나` },
-        { teamId: 2, charKey: c1, x: 1185, facing: -1, controller: 'ai', name: `[B팀] ${CHARACTERS[c1].name}` },
-        { teamId: 1, charKey: c2, x: 405, facing: 1, controller: 'ai', name: `[A팀] ${CHARACTERS[c2].name}` },
-        { teamId: 2, charKey: playerChar, x: 1375, facing: -1, controller: 'ai', name: `[B팀] ${CHARACTERS[playerChar].name}` },
+        { teamId: 1, charKey: playerChar, x: 180, facing: 1, controller: 'human', name: myNick },
+        { teamId: 2, charKey: c1, x: 1210, facing: -1, controller: 'ai', name: `[B팀] ${CHARACTERS[c1].name}` },
+        { teamId: 1, charKey: c2, x: 385, facing: 1, controller: 'ai', name: `[A팀] ${CHARACTERS[c2].name}` },
+        { teamId: 2, charKey: playerChar, x: 1420, facing: -1, controller: 'ai', name: `[B팀] ${CHARACTERS[playerChar].name}` },
       ];
     }
     // 기본 1v1_ai
     return [
-      { teamId: 1, charKey: playerChar, x: 275, facing: 1, controller: 'human', name: `나 (${CHARACTERS[playerChar].name})` },
-      { teamId: 2, charKey: c1, x: 1325, facing: -1, controller: 'ai', name: this.aiPreset === 'dummy' ? '훈련봇' : `AI ${CHARACTERS[c1].name}` },
+      { teamId: 1, charKey: playerChar, x: 205, facing: 1, controller: 'human', name: myNick },
+      { teamId: 2, charKey: c1, x: 1395, facing: -1, controller: 'ai', name: this.aiPreset === 'dummy' ? '훈련봇' : `AI ${CHARACTERS[c1].name}` },
     ];
   }
 

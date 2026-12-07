@@ -1,11 +1,13 @@
 package com.boltaengi.battle;
 
+import android.accounts.AccountManager;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -17,6 +19,7 @@ import android.os.Bundle;
 import android.os.Process;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.Settings;
 import android.view.View;
 import android.view.Gravity;
 import android.view.WindowInsets;
@@ -46,8 +49,57 @@ public class MainActivity extends Activity {
     private View networkErrorView;
     private boolean mainFrameFailed;
     private static final int VOICE_PERMISSION_REQUEST = 1204;
+    private static final int DEVICE_ACCOUNT_REQUEST = 1205;
+    private static final String ACCOUNT_PREFS = "boltaengi_device_accounts_v1";
     private PermissionRequest pendingVoiceRequest;
     private volatile boolean voicePermissionRequested;
+    private String pendingAccountProvider;
+
+    private String getDeviceAccountSeed() {
+        try {
+            String aid = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (aid != null && !aid.trim().isEmpty()) return aid.trim();
+        } catch (Exception ignored) {}
+        return Build.BOARD + "_" + Build.MODEL;
+    }
+
+    private String shortSha256(String input) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(input.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6 && i < d.length; i++) {
+                sb.append(String.format("%02x", d[i]));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(input.hashCode());
+        }
+    }
+
+    private boolean isPackageInstalled(String pkgName) {
+        try {
+            getPackageManager().getPackageInfo(pkgName, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void emitDeviceAccountResult(final String provider, final String userId, final String accountLabel, final String savedNickname) {
+        if (webView == null) return;
+        try {
+            final org.json.JSONObject payload = new org.json.JSONObject();
+            payload.put("provider", provider);
+            payload.put("userId", userId);
+            payload.put("accountLabel", accountLabel != null ? accountLabel : "");
+            payload.put("savedNickname", savedNickname != null ? savedNickname : "");
+            final String js = "window.__onBoltaengDeviceAccountResult && window.__onBoltaengDeviceAccountResult(" + payload.toString() + ");";
+            runOnUiThread(() -> {
+                if (webView != null) webView.evaluateJavascript(js, null);
+            });
+        } catch (Exception ignored) {}
+    }
 
     private boolean isGameUrl(Uri uri) {
         if (uri == null) return false;
@@ -238,6 +290,61 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void requestDeviceAccountLogin(final String rawProvider) {
+            runOnUiThread(() -> {
+                String provider = rawProvider == null ? "google" : rawProvider.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!"google".equals(provider) && !"kakao".equals(provider) && !"apple".equals(provider)) {
+                    provider = "google";
+                }
+                SharedPreferences prefs = getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE);
+                String savedUid = prefs.getString("uid_" + provider, null);
+                String savedLabel = prefs.getString("label_" + provider, null);
+                if (savedUid != null && !savedUid.isEmpty()) {
+                    String savedNick = prefs.getString("nick_" + savedUid, "");
+                    emitDeviceAccountResult(provider, savedUid, savedLabel != null ? savedLabel : "", savedNick);
+                    return;
+                }
+
+                String seed = getDeviceAccountSeed();
+                if ("google".equals(provider)) {
+                    try {
+                        pendingAccountProvider = "google";
+                        Intent pickIntent = AccountManager.newChooseAccountIntent(
+                            null, null, new String[]{"com.google"}, null, null, null, null
+                        );
+                        startActivityForResult(pickIntent, DEVICE_ACCOUNT_REQUEST);
+                        return;
+                    } catch (Exception ignored) {
+                        pendingAccountProvider = null;
+                    }
+                }
+
+                String uid = provider + "_" + shortSha256(provider + ":" + seed);
+                String label;
+                if ("kakao".equals(provider)) {
+                    label = isPackageInstalled("com.kakao.talk") ? "카카오톡 연결 기기 계정" : "기기 연결 카카오 계정";
+                } else if ("apple".equals(provider)) {
+                    label = "기기 연결 Apple 계정";
+                } else {
+                    label = "기기 연결 Google 계정";
+                }
+                prefs.edit()
+                    .putString("uid_" + provider, uid)
+                    .putString("label_" + provider, label)
+                    .apply();
+                String savedNick = prefs.getString("nick_" + uid, "");
+                emitDeviceAccountResult(provider, uid, label, savedNick);
+            });
+        }
+
+        @JavascriptInterface
+        public void saveDeviceAccountNickname(final String userId, final String nickname) {
+            if (userId == null || userId.trim().isEmpty() || nickname == null) return;
+            SharedPreferences prefs = getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE);
+            prefs.edit().putString("nick_" + userId.trim(), nickname.trim()).apply();
+        }
+
+        @JavascriptInterface
         public void vibrate(final int ms) {
             final long duration = Math.max(20L, Math.min(400L, (long) ms));
             try {
@@ -276,7 +383,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            getWindow().setAttributes(lp);
+        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(lp);
@@ -295,7 +407,11 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
 
-        webView.setFitsSystemWindows(true);
+        webView.setFitsSystemWindows(false);
+        webView.setPadding(0, 0, 0, 0);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            webView.setOnApplyWindowInsetsListener((v, insets) -> WindowInsets.CONSUMED);
+        }
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -379,12 +495,44 @@ public class MainActivity extends Activity {
             }
         });
         FrameLayout root = new FrameLayout(this);
-        root.addView(webView);
+        root.setBackgroundColor(Color.rgb(15, 23, 42));
+        root.setFitsSystemWindows(false);
+        root.setPadding(0, 0, 0, 0);
+        root.addView(webView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         networkErrorView = createNetworkErrorView();
-        root.addView(networkErrorView);
+        root.addView(networkErrorView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
         hideSystemBars();
         webView.loadUrl("https://43.203.70.197.sslip.io/battle/");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != DEVICE_ACCOUNT_REQUEST) return;
+        String provider = pendingAccountProvider != null ? pendingAccountProvider : "google";
+        pendingAccountProvider = null;
+        SharedPreferences prefs = getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE);
+        String accountEmail = null;
+        if (resultCode == Activity.RESULT_OK && data != null) {
+            accountEmail = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+        }
+        String seed = (accountEmail != null && !accountEmail.trim().isEmpty())
+            ? accountEmail.trim().toLowerCase(java.util.Locale.ROOT)
+            : (provider + ":" + getDeviceAccountSeed());
+        String uid = provider + "_" + shortSha256(seed);
+        String label = (accountEmail != null && !accountEmail.trim().isEmpty())
+            ? accountEmail.trim()
+            : "기기 연결 Google 계정";
+        prefs.edit()
+            .putString("uid_" + provider, uid)
+            .putString("label_" + provider, label)
+            .apply();
+        String savedNick = prefs.getString("nick_" + uid, "");
+        emitDeviceAccountResult(provider, uid, label, savedNick);
+        hideSystemBars();
     }
 
     @Override

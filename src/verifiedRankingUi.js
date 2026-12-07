@@ -23,9 +23,21 @@ export function initVerifiedRankingUi({ onlineClient }) {
       const data = await response.json();
       if (generation !== requestGeneration) return;
       const myRank = data.myRank;
+      let myNick = myRank?.nickname || '';
+      if (!myNick) {
+        try {
+          myNick = JSON.parse(localStorage.getItem('boltaengi_social_session_v2') || 'null')?.nickname || '';
+        } catch {}
+      }
+      if (!myNick) {
+        try {
+          myNick = JSON.parse(localStorage.getItem('puffpuff_user_profile_v1') || 'null')?.nickname || '';
+        } catch {}
+      }
+      const idPrefix = myNick ? `🏆 랭킹ID: ${myNick} · ` : '';
       summary.textContent = myRank
-        ? `내 순위 ${myRank.rank}위 · ${myRank.score}점 · ${myRank.matches}전 ${myRank.wins}승`
-        : account ? '아직 집계된 온라인 대전 기록이 없습니다.' : '내 순위는 계정 확인 후 볼 수 있습니다.';
+        ? `${idPrefix}내 순위 ${myRank.rank}위 · ${myRank.score}점 · ${myRank.matches}전 ${myRank.wins}승`
+        : account ? `${idPrefix}아직 집계된 온라인 대전 기록이 없습니다.` : `${idPrefix}내 순위는 계정 확인 후 볼 수 있습니다.`;
       const rows = Array.isArray(data.leaderboard) ? data.leaderboard : [];
       if (!rows.length) {
         const empty = document.createElement('p');

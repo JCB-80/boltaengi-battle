@@ -8,3 +8,7 @@ android-app/build/
 *.aab
 .DS_Store
 Thumbs.db
+build_out/
+qa_s22/
+__pycache__/
+*.pyc

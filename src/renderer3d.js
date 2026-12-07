@@ -118,10 +118,10 @@ export class GameRenderer3D {
     this.particleMeshes = [];
     this.shockwaveMeshes = [];
     this.ribbonLines = new Map();
-    this.sharedCrumbleGeo = new THREE.DodecahedronGeometry(0.16, 0);
-    this.sharedCreamGeo = new THREE.SphereGeometry(0.14, 10, 10);
-    this.sharedProjGeo = new THREE.SphereGeometry(0.28, 20, 20);
-    this.sharedShadowGeo = new THREE.CircleGeometry(0.75, 24);
+    this.sharedCrumbleGeo = new THREE.DodecahedronGeometry(0.18, 0);
+    this.sharedCreamGeo = new THREE.SphereGeometry(0.16, 10, 10);
+    this.sharedProjGeo = new THREE.SphereGeometry(0.34, 20, 20);
+    this.sharedShadowGeo = new THREE.CircleGeometry(0.92, 24);
     this.sharedShadowMat = new THREE.MeshBasicMaterial({
       color: 0x3b1d0a,
       transparent: true,
@@ -163,11 +163,12 @@ export class GameRenderer3D {
       pmrem.dispose();
     } catch (_) {}
 
-    // 2.5D Perspective Camera framed cleanly on 1600x900 bakery arena (32 x 18 units)
-    this.baseCamPos = new THREE.Vector3(0, 0.4, 24.5);
+    // 2.5D Perspective Camera framed edge-to-edge & zoomed-in on active bakery island
+    this.baseCamY = 0.22;
+    this.baseCamPos = new THREE.Vector3(0, this.baseCamY, 18.35);
     this.camera = new THREE.PerspectiveCamera(40, W / H, 0.5, 160);
     this.camera.position.copy(this.baseCamPos);
-    this.camera.lookAt(0, 0, 0);
+    this.camera.lookAt(0, this.baseCamY * 0.72, 0);
 
     // Warm Bakery Key Light + Soft Fill + Rim Light + 2048x2048 Soft Shadows
     const hemi = new THREE.HemisphereLight(0xfff5e4, 0xf5b971, 1.05);
@@ -364,7 +365,7 @@ export class GameRenderer3D {
   _buildTrajectoryDots() {
     this.trajGroup = new THREE.Group();
     this.trajDots = [];
-    const geo = new THREE.SphereGeometry(0.11, 10, 10);
+    const geo = new THREE.SphereGeometry(0.135, 10, 10);
     for (let i = 0; i < 16; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: i < 6 ? 0xfff5c0 : 0xff9ec4,
@@ -394,11 +395,18 @@ export class GameRenderer3D {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(cssW, cssH, false);
     this.camera.aspect = cssW / cssH;
-    // Ensure full 32x18 bakery stage fits comfortably on any phone/tablet aspect ratio
+    // Edge-to-edge full-width zoom: fill 100% left-to-right width with playable bakery island
+    // (wx -14.25..+14.25 = world x 88..1512) and zoom in ~1.45x closer so characters & terrain are big and vivid!
     const vFovRad = (this.camera.fov * Math.PI) / 180;
-    const distH = 9.6 / Math.tan(vFovRad * 0.5);
-    const distW = 16.8 / (Math.tan(vFovRad * 0.5) * this.camera.aspect);
-    this.baseCamPos.z = Math.max(distH, distW);
+    const tanHalf = Math.tan(vFovRad * 0.5);
+    const activeHalfW = 14.35;
+    const activeHalfH = 6.28;
+    const distW = activeHalfW / (tanHalf * Math.max(1.2, this.camera.aspect));
+    const distH = activeHalfH / tanHalf;
+    // Frame 100% horizontal bread terrain while keeping high peaks clear below top HUD
+    this.baseCamPos.z = Math.max(18.1, Math.min(21.2, Math.max(distW, distH))) + 0.25;
+    this.baseCamY = this.camera.aspect >= 2.0 ? 0.24 : 0.16;
+    this.baseCamPos.y = this.baseCamY;
     this.camera.updateProjectionMatrix();
 
     if (this.composer) {
@@ -408,10 +416,35 @@ export class GameRenderer3D {
     }
   }
 
+  worldToScreen(worldX, worldY, zPlane = 0.85) {
+    const v = new THREE.Vector3(wx(worldX), wy(worldY), zPlane).project(this.camera);
+    return {
+      x: (v.x + 1) * 0.5 * (this.viewW || 1280),
+      y: (1 - v.y) * 0.5 * (this.viewH || 720),
+    };
+  }
+
   screenToWorld(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
     const ny = (clientY - rect.top) / Math.max(1, rect.height);
+    if (this.camera) {
+      const ndcX = nx * 2 - 1;
+      const ndcY = 1 - ny * 2;
+      const nearPt = new THREE.Vector3(ndcX, ndcY, -1).unproject(this.camera);
+      const farPt = new THREE.Vector3(ndcX, ndcY, 1).unproject(this.camera);
+      const dirZ = farPt.z - nearPt.z;
+      if (Math.abs(dirZ) > 1e-6) {
+        const targetZ = 0.85;
+        const t = (targetZ - nearPt.z) / dirZ;
+        const hitX = nearPt.x + (farPt.x - nearPt.x) * t;
+        const hitY = nearPt.y + (farPt.y - nearPt.y) * t;
+        return {
+          x: hitX / 0.02 + W * 0.5,
+          y: H * 0.5 - hitY / 0.02,
+        };
+      }
+    }
     return { x: nx * W, y: ny * H };
   }
 
@@ -523,7 +556,7 @@ export class GameRenderer3D {
         const grp = new THREE.Group();
         const shadow = new THREE.Mesh(this.sharedShadowGeo, this.sharedShadowMat);
         shadow.rotation.x = -Math.PI * 0.44;
-        shadow.position.set(0, -0.78, -0.05);
+        shadow.position.set(0, -0.94, -0.05);
         grp.add(shadow);
 
         const tex = this._getCharTexture(c.spec.id, false);
@@ -544,8 +577,8 @@ export class GameRenderer3D {
           depthWrite: false,
           side: THREE.DoubleSide,
         });
-        const card = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.95, 12, 12), mat);
-        card.position.set(0, 0.12, 0.05);
+        const card = new THREE.Mesh(new THREE.PlaneGeometry(2.42, 2.42, 12, 12), mat);
+        card.position.set(0, 0.22, 0.05);
         grp.add(card);
         this.scene.add(grp);
         entry = { grp, card, mat, shadow };
@@ -565,7 +598,7 @@ export class GameRenderer3D {
       const trembleX = highPower > 0 ? Math.sin(this.time * 55) * 0.06 * highPower : 0;
       const trembleY = highPower > 0 ? Math.cos(this.time * 48) * 0.05 * highPower : 0;
 
-      entry.grp.position.set(wx(c.x) + recoilOff + trembleX, wy(c.y) + 0.65 + trembleY, 0.85);
+      entry.grp.position.set(wx(c.x) + recoilOff + trembleX, wy(c.y) + 0.82 + trembleY, 0.85);
       entry.card.scale.x = c.facing >= 0 ? 1 : -1;
       entry.card.rotation.z = -(c.tiltAngle || 0) * 0.55;
 
@@ -706,7 +739,7 @@ export class GameRenderer3D {
       const entry = this.cartMeshes.get(c.id);
       if (!entry?.grp.visible) continue;
       // Use the same camera and animated group as the rendered character.
-      const top = entry.grp.localToWorld(new THREE.Vector3(0, 1.12, 0.05)).project(this.camera);
+      const top = entry.grp.localToWorld(new THREE.Vector3(0, 1.42, 0.05)).project(this.camera);
       const cx = (top.x + 1) * 0.5 * this.viewW;
       const by = (1 - top.y) * 0.5 * this.viewH - 10;
       nameplateAnchors.push({ x: cx, y: by });
@@ -717,61 +750,65 @@ export class GameRenderer3D {
         const bob = Math.sin(this.time * 7) * 4;
         ctx.fillStyle = '#fde047';
         ctx.beginPath();
-        ctx.moveTo(cx, by - 18 + bob);
-        ctx.lineTo(cx - 8, by - 30 + bob);
-        ctx.lineTo(cx + 8, by - 30 + bob);
+        ctx.moveTo(cx, by - 20 + bob);
+        ctx.lineTo(cx - 9, by - 33 + bob);
+        ctx.lineTo(cx + 9, by - 33 + bob);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Crisp HP Bar
-      const bw = 54;
+      // Crisp Enlarged HP Bar
+      const bw = 66;
       const bx = cx - bw * 0.5;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
       ctx.beginPath();
-      ctx.roundRect(bx - 2, by - 2, bw + 4, 10, 5);
+      ctx.roundRect(bx - 2, by - 2, bw + 4, 12, 6);
       ctx.fill();
       const hpRatio = Math.max(0, Math.min(1, c.hp / Math.max(1, c.maxHp)));
       ctx.fillStyle = c.teamId === 1 ? '#38bdf8' : '#fb7185';
       ctx.beginPath();
-      ctx.roundRect(bx, by, bw * hpRatio, 6, 3);
+      ctx.roundRect(bx, by, bw * hpRatio, 8, 4);
       ctx.fill();
 
-      // Nameplate
-      ctx.font = '700 11px "Jua", system-ui, sans-serif';
+      // Nameplate (Ranking ID)
+      ctx.font = '800 12.5px "Jua", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.strokeText(c.displayName, cx, by - 5);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeText(c.displayName, cx, by - 6);
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(c.displayName, cx, by - 5);
+      ctx.fillText(c.displayName, cx, by - 6);
     }
 
-    // 2. Crisp 2D Particles (Crumble / Cream / Jam) & Shockwave Rings
+    // 2. Crisp 2D Particles (Crumble / Cream / Jam) & Shockwave Rings (3D Camera Projected!)
+    const worldScalePx = (this.viewW || 1280) / 1450;
     for (const sw of state.shockwaves || []) {
+      const sc = this.worldToScreen(sw.x, sw.y, 0.9);
       ctx.save();
       ctx.strokeStyle = sw.color || '#fde047';
       ctx.globalAlpha = Math.max(0, sw.alpha || 0.7);
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(sw.x * sx, sw.y * sy, (sw.radius || 20) * sx, 0, Math.PI * 2);
+      ctx.arc(sc.x, sc.y, (sw.radius || 20) * worldScalePx, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
     for (const pt of state.particles || []) {
+      const pc = this.worldToScreen(pt.x, pt.y, 0.9);
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / Math.max(1, pt.maxLife || 30)));
       ctx.fillStyle = pt.color || '#fde68a';
       ctx.beginPath();
-      ctx.arc(pt.x * sx, pt.y * sy, Math.max(2, (pt.size || 4) * sx), 0, Math.PI * 2);
+      ctx.arc(pc.x, pc.y, Math.max(2.5, (pt.size || 4) * worldScalePx), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
     // 3. 2v2 Tactical Pings ("여기 쏴! 🎯")
     for (const ping of state.tacticalPings || []) {
-      const px = ping.x * sx;
-      const py = ping.y * sy;
+      const pg = this.worldToScreen(ping.x, ping.y, 0.9);
+      const px = pg.x;
+      const py = pg.y;
       const pulse = 1 + Math.sin(this.time * 10) * 0.15;
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
@@ -873,15 +910,26 @@ export class GameRenderer3D {
     this._syncProjectiles(state.projectiles);
     this._syncTrajectory(state.activeActor, state.dragState, state.wind || 0, state.weather || 'CLEAR');
 
-    // 4. Camera Shake + BUNGEE OUT! Cinematic Zoom
+    // 4. Camera Shake + Dynamic High-Arc Projectile Follow + BUNGEE OUT! Cinematic Zoom
     let targetCamX = 0;
-    let targetCamY = 0.4;
+    let targetCamY = this.baseCamY ?? 0.22;
     let targetCamZ = this.baseCamPos.z;
+    if (Array.isArray(state.projectiles) && state.projectiles.length > 0) {
+      const lead = state.projectiles[0];
+      if (lead && Number.isFinite(lead.y) && lead.y < 245) {
+        const highLift = Math.min(3.4, (245 - lead.y) * 0.015);
+        targetCamY += highLift;
+        targetCamZ += Math.min(2.2, highLift * 0.65);
+      }
+      if (lead && Number.isFinite(lead.x)) {
+        targetCamX = Math.max(-1.6, Math.min(1.6, wx(lead.x) * 0.12));
+      }
+    }
     if (this.bungeeZoomTimer > 0) {
       this.bungeeZoomTimer = Math.max(0, this.bungeeZoomTimer - 1 / 60);
       targetCamX = this.bungeeTarget.x * 0.45;
       targetCamY = this.bungeeTarget.y * 0.35;
-      targetCamZ = this.baseCamPos.z * 0.72;
+      targetCamZ = this.baseCamPos.z * 0.76;
     }
     this.camera.position.x += (targetCamX - this.camera.position.x) * 0.12;
     this.camera.position.y += (targetCamY - this.camera.position.y) * 0.12;
@@ -892,7 +940,7 @@ export class GameRenderer3D {
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.032;
       this.shake *= 0.85;
     }
-    this.camera.lookAt(this.camera.position.x * 0.4, this.camera.position.y * 0.35, 0);
+    this.camera.lookAt(this.camera.position.x * 0.55, this.camera.position.y * 0.72, 0);
 
     // 5. Render High-End PBR WebGL Scene (with UnrealBloom + SMAA) + Crisp 2D HUD Overlay
     if (this.composer) {

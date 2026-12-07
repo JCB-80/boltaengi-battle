@@ -1,9 +1,9 @@
 // 말랑포포: 폭신폭신 공성전 — 메인 엔트리 및 입력·UI 바인딩
 import { CHARACTERS, CHARACTER_LIST, SHELLS, SKILL_MODES, WORLD } from './config.js?v=27';
 import { drawSpiritAvatar, drawPetMagnifierFrame } from './renderer.js?v=41';
-import { GameRenderer3D } from './renderer3d.js?v=6';
-import { GameEngine } from './gameEngine.js?v=48';
-import { initBakeryCommercialUi } from './bakeryUi.js?v=8';
+import { GameRenderer3D } from './renderer3d.js?v=11';
+import { GameEngine } from './gameEngine.js?v=50';
+import { initBakeryCommercialUi } from './bakeryUi.js?v=10';
 import {
   loadUserProfile,
   saveUserProfile,
@@ -20,7 +20,7 @@ import {
   searchKoreanSchools,
 } from './social.js?v=30';
 import { OnlineBattleClient } from './onlineAdapter.js?v=3';
-import { initVerifiedRankingUi } from './verifiedRankingUi.js?v=1';
+import { initVerifiedRankingUi } from './verifiedRankingUi.js?v=4';
 import { initRoomVoice } from './roomVoice.js?v=1';
 
 const canvas = document.getElementById('gameCanvas');
@@ -244,7 +244,7 @@ function syncHud(state) {
   const myCart = carts.find((c) => c.controller === 'human') || carts[0];
   const oppCart = carts.find((c) => c !== myCart) || carts[1];
   if (myCart && ui.hudLeftName && ui.hudLeftHp) {
-    ui.hudLeftName.textContent = myCart.spec?.name || myCart.displayName;
+    ui.hudLeftName.textContent = myCart.displayName || myCart.spec?.name;
     const hpVal = Math.max(0, myCart.hp);
     const maxHp = Math.max(1, myCart.maxHp || 120);
     ui.hudLeftHp.textContent = `${hpVal}`;
@@ -256,7 +256,7 @@ function syncHud(state) {
     }
   }
   if (oppCart && ui.hudRightName && ui.hudRightHp) {
-    ui.hudRightName.textContent = oppCart.spec?.name || oppCart.displayName;
+    ui.hudRightName.textContent = oppCart.displayName || oppCart.spec?.name;
     const hpVal = Math.max(0, oppCart.hp);
     const maxHp = Math.max(1, oppCart.maxHp || 120);
     ui.hudRightHp.textContent = `${hpVal}`;
@@ -1000,14 +1000,26 @@ async function recordCurrentMatchOutcome(state) {
 
 function refreshProfileUi() {
   const prof = loadUserProfile();
+  let socialSess = null;
+  try {
+    socialSess = JSON.parse(localStorage.getItem('boltaengi_social_session_v2') || 'null');
+  } catch {}
+  if (socialSess?.nickname) {
+    const pNames = { google: 'Google', kakao: '카카오', apple: 'Apple' };
+    const pLabel = pNames[socialSess.provider] || '계정';
+    ui.profileSummaryText.textContent = `[${pLabel}] 🏆 ${socialSess.nickname}`;
+    ui.openProfileBtn.textContent = '⚙️ 계정';
+    if (ui.mySchoolClassLabel) ui.mySchoolClassLabel.textContent = `${pLabel} · ${socialSess.nickname}`;
+    return;
+  }
   if (prof) {
     const winTxt = formatWinRateText(getCachedAccountStats(prof.userId));
-    ui.profileSummaryText.textContent = `🏫 ${shortSchoolLabel(prof.schoolName)} ${prof.className} · @${prof.userId} (${prof.nickname}) · 비공식 기록 ${winTxt}`;
-    ui.openProfileBtn.textContent = '✏️ 내 정보';
-    ui.mySchoolClassLabel.textContent = `${prof.schoolName} · ${prof.className} (${prof.nickname}) · 비공식 기록 ${winTxt}`;
+    ui.profileSummaryText.textContent = `🏆 랭킹ID: ${prof.nickname || prof.userId} · 기록 ${winTxt}`;
+    ui.openProfileBtn.textContent = '⚙️ 계정관리';
+    ui.mySchoolClassLabel.textContent = `${prof.nickname} · 기록 ${winTxt}`;
   } else {
-    ui.profileSummaryText.textContent = '학교 · 반 정보 등록 필요';
-    ui.openProfileBtn.textContent = '✏️ 내 정보';
+    ui.profileSummaryText.textContent = '간편 로그인 필요';
+    ui.openProfileBtn.textContent = '⚙️ 계정관리';
     ui.mySchoolClassLabel.textContent = '미등록';
   }
 }
@@ -1530,6 +1542,12 @@ ui.profileForm?.addEventListener('submit', (e) => {
   });
   try {
     if (savedProf?.userId) localStorage.setItem(DEVICE_BOUND_UID_KEY, savedProf.userId);
+    const prevSocial = JSON.parse(localStorage.getItem('boltaengi_social_session_v2') || 'null');
+    if (prevSocial && savedProf?.nickname) {
+      prevSocial.nickname = savedProf.nickname;
+      localStorage.setItem('boltaengi_social_session_v2', JSON.stringify(prevSocial));
+      window.AndroidBridge?.saveDeviceAccountNickname?.(prevSocial.userId || savedProf.userId, savedProf.nickname);
+    }
   } catch {
     // ignore
   }

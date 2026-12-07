@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles/main.css?v=76" />
+  <link rel="stylesheet" href="./styles/main.css?v=83" />
   <script type="importmap">
     {
       "imports": {
@@ -18,22 +18,37 @@
   </script>
 </head>
 <body>
-  <!-- 0. 4대 소셜 원클릭 로그인 (Google / Apple / Kakao / Naver — 수동 ID/PW · 게스트 · 학년/반 PII 완전 배제) -->
-  <div id="socialLoginOverlay" class="modal-backdrop social-login-backdrop hidden" role="dialog" aria-label="소셜 원클릭 로그인">
+  <!-- 0. 첫 로그인창 (Google / 카카오 / Apple 휴대폰 사용 계정 원터치 로그인 → 닉네임 설정 후 랭킹 아이디 사용) -->
+  <div id="socialLoginOverlay" class="modal-backdrop social-login-backdrop hidden" role="dialog" aria-label="소셜 원터치 로그인">
     <div class="modal-card social-login-card">
-      <span class="brand-badge">BAKERY SIEGE · 2.5D PBR</span>
-      <h1 class="lobby-title" style="margin:4px 0 0;">볼탱이 대전</h1>
-      <p class="modal-sub" style="margin-bottom:8px;">3초 소셜 로그인으로 바로 시작! 빨리 잡을수록 높은 누적 스코어 랭킹!</p>
-      <label class="profile-field" style="text-align:left; margin-bottom:6px;">
-        <span>🏷️ 랭커 닉네임 (필수 · 2~16자)</span>
-        <input id="socialLoginSchoolInput" type="text" maxlength="16" placeholder="사용할 닉네임을 입력하세요 (예: 번지스나이퍼)" autocomplete="off" />
-      </label>
-      <p id="socialLoginError" class="social-hint hidden" style="color:#FB7185; font-weight:700; margin:0 0 8px;">⚠️ 닉네임을 2자 이상 먼저 입력해 주세요!</p>
-      <div class="social-oauth-stack">
-        <button type="button" class="social-oauth-btn google" data-provider="google"><span>G</span> Google로 3초 시작</button>
-        <button type="button" class="social-oauth-btn apple" data-provider="apple"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.17.65-2.87 1.47-.62.72-1.17 1.88-1.02 3.01 1.1.08 2.21-.56 2.88-1.37z"/></svg> Apple로 시작</button>
-        <button type="button" class="social-oauth-btn kakao" data-provider="kakao"><span>💬</span> 카카오로 시작</button>
-        <button type="button" class="social-oauth-btn naver" data-provider="naver"><span>N</span> 네이버로 시작</button>
+      <span class="brand-badge">BAKERY SIEGE · ONE-TAP LOGIN</span>
+      <h1 class="lobby-title" style="margin:4px 0 2px;">볼탱이 대전</h1>
+
+      <!-- STEP 1: 구글 · 카카오 · 애플 휴대폰 계정 원터치 선택 (아이디/비밀번호 입력 ZERO) -->
+      <div id="socialStepProviders">
+        <p class="modal-sub" style="margin-bottom:12px;">휴대폰에 사용 중인 계정으로 <b>아이디·비밀번호 입력 없이</b> 바로 로그인하세요!</p>
+        <div class="social-oauth-stack three-providers">
+          <button type="button" class="social-oauth-btn google" data-provider="google"><span>G</span> Google 계정으로 로그인</button>
+          <button type="button" class="social-oauth-btn kakao" data-provider="kakao"><span>💬</span> 카카오 계정으로 로그인</button>
+          <button type="button" class="social-oauth-btn apple" data-provider="apple"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.17.65-2.87 1.47-.62.72-1.17 1.88-1.02 3.01 1.1.08 2.21-.56 2.88-1.37z"/></svg> Apple 계정으로 로그인</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: 첫 로그인 후 랭킹 아이디(닉네임) 설정 -->
+      <div id="socialStepNickname" class="hidden">
+        <div class="connected-account-pill">
+          <span id="socialConnectedBadge">✅ Google 계정 연결됨</span>
+          <button id="socialBackToProvidersBtn" type="button" class="social-switch-btn">계정 변경</button>
+        </div>
+        <p class="modal-sub" style="margin:6px 0 8px;">랭킹과 대전에 표시될 <b>나만의 닉네임(랭킹 아이디)</b>을 정해주세요!</p>
+        <label class="profile-field" style="text-align:left; margin-bottom:6px;">
+          <span>🏷️ 랭킹 아이디 (닉네임 · 2~16자)</span>
+          <input id="socialLoginSchoolInput" type="text" maxlength="16" placeholder="사용할 닉네임 입력 (예: 번지스나이퍼)" autocomplete="off" />
+        </label>
+        <p id="socialLoginError" class="social-hint hidden" style="color:#FB7185; font-weight:700; margin:0 0 8px;">⚠️ 닉네임을 2자 이상 입력해 주세요!</p>
+        <button id="socialConfirmNickBtn" type="button" class="primary-fire-btn" style="width:100%; padding:11px 16px; font-size:15px;">
+          🏆 이 닉네임으로 로그인 &amp; 시작!
+        </button>
       </div>
     </div>
   </div>
@@ -714,6 +729,6 @@
   </div>
 
   <script src="./vendor/matter.min.js"></script>
-  <script type="module" src="./src/main.js?v=63"></script>
+  <script type="module" src="./src/main.js?v=68"></script>
 </body>
 </html>

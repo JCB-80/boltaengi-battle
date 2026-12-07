@@ -37,8 +37,10 @@ def new_context(browser, base):
 def login_locally(page, base, nickname):
     page.goto(base, wait_until='domcontentloaded', timeout=20000)
     page.locator('#socialLoginOverlay').wait_for(state='visible', timeout=30000)
-    page.locator('#socialLoginSchoolInput').fill(nickname)
     page.locator('.social-oauth-btn[data-provider="google"]').click()
+    if page.locator('#socialStepNickname').is_visible():
+        page.locator('#socialLoginSchoolInput').fill(nickname)
+        page.locator('#socialConfirmNickBtn').click()
     page.locator('#socialLoginOverlay').wait_for(state='hidden', timeout=10000)
 
 
