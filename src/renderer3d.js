@@ -163,12 +163,12 @@ export class GameRenderer3D {
       pmrem.dispose();
     } catch (_) {}
 
-    // 2.5D Perspective Camera framed edge-to-edge & zoomed-in on active bakery island
-    this.baseCamY = 0.22;
-    this.baseCamPos = new THREE.Vector3(0, this.baseCamY, 18.35);
+    // 2.5D Perspective Camera framed edge-to-edge & vertically balanced on active bakery island
+    this.baseCamY = -1.85;
+    this.baseCamPos = new THREE.Vector3(0, this.baseCamY, 17.2);
     this.camera = new THREE.PerspectiveCamera(40, W / H, 0.5, 160);
     this.camera.position.copy(this.baseCamPos);
-    this.camera.lookAt(0, this.baseCamY * 0.72, 0);
+    this.camera.lookAt(0, this.baseCamY, 0);
 
     // Warm Bakery Key Light + Soft Fill + Rim Light + 2048x2048 Soft Shadows
     const hemi = new THREE.HemisphereLight(0xfff5e4, 0xf5b971, 1.05);
@@ -288,19 +288,40 @@ export class GameRenderer3D {
     this.scene.add(fountain);
     this.chocoFountain = fountain;
 
-    // Cloud Sea Floor at SEA_LEVEL (y = 825) — soft pastel sky-milk mist
+    // Cloud Sea Backdrop & Surface at SEA_LEVEL (y = 825) — lush pastel sky-ocean band so bottom never looks empty
+    const seaBackdropMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uFoam: { value: new THREE.Color(0xe0f2fe) },
+        uShallow: { value: new THREE.Color(0x7dd3fc) },
+        uDeep: { value: new THREE.Color(0x38bdf8) },
+      },
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uFoam, uShallow, uDeep; varying vec2 vUv;
+        void main() {
+          vec3 col = vUv.y > 0.86 ? mix(uShallow, uFoam, (vUv.y - 0.86) / 0.14) : mix(uDeep, uShallow, vUv.y / 0.86);
+          gl_FragColor = vec4(col, 0.92);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+    });
+    this.seaBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(320, 18), seaBackdropMat);
+    this.seaBackdrop.position.set(0, wy(WORLD.SEA_LEVEL) - 8.6, -1.5);
+    this.scene.add(this.seaBackdrop);
+
     const seaGeo = new THREE.PlaneGeometry(320, 48);
     const seaMat = new THREE.MeshStandardMaterial({
       color: 0xbfe6ff,
       emissive: 0x7cc4fa,
-      emissiveIntensity: 0.12,
-      roughness: 0.88,
+      emissiveIntensity: 0.16,
+      roughness: 0.85,
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.72,
     });
     this.cloudSea = new THREE.Mesh(seaGeo, seaMat);
     this.cloudSea.rotation.x = -Math.PI * 0.42;
-    this.cloudSea.position.set(0, wy(WORLD.SEA_LEVEL) - 1.6, -2);
+    this.cloudSea.position.set(0, wy(WORLD.SEA_LEVEL) - 0.35, -1.2);
     this.scene.add(this.cloudSea);
   }
 
@@ -412,13 +433,13 @@ export class GameRenderer3D {
     const vFovRad = (this.camera.fov * Math.PI) / 180;
     const tanHalf = Math.tan(vFovRad * 0.5);
     const activeHalfW = this._stageBounds?.halfSpanW ?? 14.35;
-    const activeHalfH = this._stageBounds?.halfSpanH ?? 6.2;
+    const activeHalfH = this._stageBounds?.halfSpanH ?? 5.85;
     const topHudPx = cssH <= 300 ? 36 : cssH <= 440 ? 42 : 50;
-    const usableVertFrac = Math.max(0.72, 1 - (topHudPx / cssH) * 0.88);
+    const usableVertFrac = Math.max(0.74, 1 - (topHudPx / cssH) * 0.85);
 
     // Distance to fit 100% horizontal playable island on ANY screen aspect (4:3, 16:9, 20:9, 21:9)
     const distFitW = activeHalfW / (tanHalf * aspect);
-    // Distance to fit peak-to-sea vertically
+    // Distance to fit active play band vertically
     const distFitH = activeHalfH / (tanHalf * usableVertFrac);
     // Cap horizontal field on ultrawide phones so zero empty side air appears beyond the bread island
     const maxNoSideGapHalfW = Math.min(15.55, activeHalfW + 0.9);
@@ -426,33 +447,65 @@ export class GameRenderer3D {
 
     let distFromPlane;
     if (aspect <= 1.92) {
-      // Tablets, foldables, 16:9 desktops: ensure full left-to-right AND top-to-bottom fit without clipping
       distFromPlane = Math.max(distFitW, distFitH);
     } else {
-      // Wide smartphones (19.5:9 / 20:9 / with bottom banner): fill 100% width with playable terrain, optimized to screen height
-      distFromPlane = Math.min(distMaxNoSideGap, Math.max(distFitW, distFitH * 0.94));
+      distFromPlane = Math.min(distMaxNoSideGap, Math.max(distFitW, distFitH * 0.92));
     }
-    this.baseCamPos.z = Math.max(14.6, Math.min(31.5, distFromPlane)) + 0.85;
-    this.baseCamY = this._stageBounds?.centerY ?? (aspect >= 2.0 ? 0.24 : 0.16);
+    const finalDist = Math.max(14.6, Math.min(31.5, distFromPlane));
+    this.baseCamPos.z = finalDist + 0.85;
+
+    // Vertically center the battlefield in the golden middle band:
+    // - Characters' nameplates & turn arrows sit cleanly BELOW the top HUD (>= 21% from top)
+    // - Bread islands & characters sit centered (~46~86%) with open space above the bottom dock (zero bottom crowding!)
+    const vHalf = finalDist * tanHalf;
+    if (this._stageBounds) {
+      const avgActor3D = this._stageBounds.avgActor3D;
+      const highestHead3D = this._stageBounds.highestHead3D;
+      let camY = avgActor3D - vHalf * 0.05;
+      // Do not scroll lower than the sea floor (-8.45)
+      const minCamY = -8.45 + vHalf;
+      if (camY < minCamY) camY = minCamY;
+      // Guarantee >= 21% top screen clearance so nameplates & turn arrows NEVER touch top-left / top-right HUD pills
+      const hudClearanceFrac = Math.min(0.25, (topHudPx + 16) / cssH);
+      const topSafeNdc = Math.max(0.46, 1 - 2 * hudClearanceFrac);
+      const minCamYForTopHud = highestHead3D - vHalf * topSafeNdc;
+      if (camY < minCamYForTopHud) camY = minCamYForTopHud;
+      this.baseCamY = camY;
+    } else {
+      this.baseCamY = -1.25;
+    }
     this.baseCamPos.y = this.baseCamY;
   }
 
   _updateStageBoundsFromState(state) {
     if (!state?.terrain) return;
     const nowFrame = Math.round(this.time * 60);
-    if (this._stageBounds && this._stageBoundsPreset === state.terrain.preset && nowFrame - this._stageBoundsFrame < 24) {
+    const aliveSig = Array.isArray(state.carts)
+      ? state.carts.filter((c) => c?.alive).map((c) => Math.round(c.y / 16)).join(',')
+      : '';
+    if (
+      this._stageBounds &&
+      this._stageBoundsPreset === state.terrain.preset &&
+      this._stageBoundsAliveSig === aliveSig &&
+      nowFrame - this._stageBoundsFrame < 20
+    ) {
       return;
     }
     this._stageBoundsFrame = nowFrame;
     this._stageBoundsPreset = state.terrain.preset;
+    this._stageBoundsAliveSig = aliveSig;
 
     let minX = 180;
     let maxX = 1420;
-    let minTopY = 250;
+    let minTopY = 380;
+    let surfaceSum = 0;
+    let surfaceCnt = 0;
     let foundSolid = false;
-    for (let x = 48; x <= W - 48; x += 24) {
+    for (let x = 64; x <= W - 64; x += 24) {
       const sy = state.terrain.findTopSurface?.(x);
       if (sy !== null && sy !== undefined && sy < WORLD.SEA_LEVEL - 14) {
+        surfaceSum += sy;
+        surfaceCnt++;
         if (!foundSolid) {
           minX = x;
           maxX = x;
@@ -465,30 +518,31 @@ export class GameRenderer3D {
         }
       }
     }
-    let lowestActorY = WORLD.SEA_LEVEL - 28;
-    if (Array.isArray(state.carts)) {
-      for (const c of state.carts) {
-        if (!c?.alive) continue;
+    const meanSurfaceY = surfaceCnt > 0 ? surfaceSum / surfaceCnt : 500;
+    const aliveCarts = Array.isArray(state.carts) ? state.carts.filter((c) => c?.alive) : [];
+    let minActorY = meanSurfaceY;
+    let avgActorY = meanSurfaceY;
+    if (aliveCarts.length > 0) {
+      minActorY = Math.min(...aliveCarts.map((c) => c.y));
+      avgActorY = aliveCarts.reduce((acc, c) => acc + c.y, 0) / aliveCarts.length;
+      for (const c of aliveCarts) {
         minX = Math.min(minX, Math.max(40, c.x - 95));
         maxX = Math.max(maxX, Math.min(W - 40, c.x + 95));
-        minTopY = Math.min(minTopY, c.y - 42);
-        lowestActorY = Math.max(lowestActorY, Math.min(WORLD.SEA_LEVEL - 10, c.y + 48));
       }
     }
+
     const left3D = wx(minX);
     const right3D = wx(maxX);
-    const top3D = wy(Math.max(85, minTopY - 72));
-    const bot3D = wy(Math.min(WORLD.SEA_LEVEL - 8, Math.max(735, lowestActorY)));
+    const highestHead3D = wy(Math.max(40, minActorY - 136));
+    const seaBot3D = wy(WORLD.SEA_LEVEL + 10);
     const halfSpanW = Math.max(12.2, Math.min(14.85, (right3D - left3D) * 0.5 + 0.28));
-    const halfSpanH = Math.max(5.1, Math.min(6.75, (top3D - bot3D) * 0.5));
-    const cssH = this.viewH || 360;
-    const topHudBias = cssH <= 320 ? 0.65 : 0.36;
+    const halfSpanH = Math.max(5.0, Math.min(6.45, (highestHead3D - seaBot3D) * 0.5));
 
     this._stageBounds = {
       centerX: Math.max(-0.85, Math.min(0.85, (left3D + right3D) * 0.5)),
-      centerY: (top3D + bot3D) * 0.5 + topHudBias,
-      top3D,
-      bot3D,
+      avgActor3D: wy(avgActorY),
+      highestHead3D,
+      seaBot3D,
       halfSpanW,
       halfSpanH,
     };
@@ -990,27 +1044,34 @@ export class GameRenderer3D {
     this._syncProjectiles(state.projectiles);
     this._syncTrajectory(state.activeActor, state.dragState, state.wind || 0, state.weather || 'CLEAR');
 
-    // 4. Screen-Size Adaptive Camera Framing + Dynamic High-Arc Projectile Follow + BUNGEE OUT! Cinematic Zoom
+    // 4. Screen-Size Adaptive & Vertically Centered Camera Framing + Aim-Arc Sightline + Projectile Follow
     let targetCamX = this._stageBounds?.centerX ?? 0;
-    let targetCamY = this.baseCamY ?? 0.22;
+    let targetCamY = this.baseCamY ?? -1.25;
     let targetCamZ = this.baseCamPos.z;
-    // On extra-wide screens (e.g. with bottom dock + banner ad), lift vertical framing so activeActor head + nameplate ALWAYS sit below top HUD!
-    if (this.camera.aspect > 2.05 && state.activeActor?.alive && (!state.projectiles || state.projectiles.length === 0)) {
-      const actorHeadTop3D = wy(state.activeActor.y - 112);
-      const actorFootBot3D = wy(state.activeActor.y + 42);
+    if (state.activeActor?.alive && (!state.projectiles || state.projectiles.length === 0)) {
+      const actorHeadTop3D = wy(state.activeActor.y - 136);
+      const actorFootBot3D = wy(state.activeActor.y + 78);
       const vHalfVis = Math.max(3.5, (targetCamZ - 0.85) * Math.tan((this.camera.fov * Math.PI) / 360));
-      const lookY = targetCamY * 0.9;
-      const safeTop = lookY + vHalfVis * 0.52;
-      const safeBot = lookY - vHalfVis * 0.76;
-      if (actorHeadTop3D > safeTop) targetCamY += (actorHeadTop3D - safeTop) / 0.9;
-      else if (actorFootBot3D < safeBot) targetCamY += (actorFootBot3D - safeBot) / 0.9;
+      const cssH = this.viewH || 360;
+      const topHudPx = cssH <= 300 ? 36 : cssH <= 440 ? 42 : 50;
+      const topSafeNdc = Math.max(0.46, 1 - 2 * Math.min(0.25, (topHudPx + 16) / cssH));
+      const safeTop = targetCamY + vHalfVis * topSafeNdc;
+      const safeBot = targetCamY - vHalfVis * 0.66;
+      if (actorHeadTop3D > safeTop) targetCamY += (actorHeadTop3D - safeTop);
+      else if (actorFootBot3D < safeBot) targetCamY += (actorFootBot3D - safeBot);
+
+      // When dragging slingshot to aim upward, gently open upper sky sightline so aim arc is crystal clear
+      if (state.dragState?.active) {
+        targetCamY += 0.75;
+        targetCamZ += 0.55;
+      }
     }
     if (Array.isArray(state.projectiles) && state.projectiles.length > 0) {
       const lead = state.projectiles[0];
-      if (lead && Number.isFinite(lead.y) && lead.y < 245) {
-        const highLift = Math.min(3.4, (245 - lead.y) * 0.015);
+      if (lead && Number.isFinite(lead.y) && lead.y < 330) {
+        const highLift = Math.min(3.8, (330 - lead.y) * 0.015);
         targetCamY += highLift;
-        targetCamZ += Math.min(2.2, highLift * 0.65);
+        targetCamZ += Math.min(2.4, highLift * 0.62);
       }
       if (lead && Number.isFinite(lead.x)) {
         targetCamX = Math.max(-1.6, Math.min(1.6, wx(lead.x) * 0.12));
@@ -1031,7 +1092,7 @@ export class GameRenderer3D {
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.032;
       this.shake *= 0.85;
     }
-    this.camera.lookAt(this.camera.position.x * 0.55, this.camera.position.y * 0.9, 0);
+    this.camera.lookAt(this.camera.position.x * 0.65, this.camera.position.y, 0);
 
     // 5. Render High-End PBR WebGL Scene (with UnrealBloom + SMAA) + Crisp 2D HUD Overlay
     if (this.composer) {
