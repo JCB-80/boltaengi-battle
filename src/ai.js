@@ -82,11 +82,22 @@ export function computeAIShot({ actor, carts, wind, weather = 'CLEAR', terrain, 
 
   const facing = target.x >= actor.x ? 1 : -1;
   const shellKeys = Object.keys(SHELLS);
+  // 제한 탄약(메가 모찌 핵탄)은 이미 소진했으면 후보에서 제외한다 — AI가 소진된 핵탄을 다시 뽑아
+  // 발사가 거부된 채 AIM 페이즈에 영구 정지(하드락)하던 버그 수정.
+  const availableShellKeys = shellKeys.filter((k) => {
+    const lim = SHELLS[k].limitedAmmo;
+    if (!lim) return true;
+    const left = actor.nukeAmmo === undefined ? lim : actor.nukeAmmo;
+    return left > 0;
+  });
+  const defaultShell = actor.spec?.defaultShell && availableShellKeys.includes(actor.spec.defaultShell)
+    ? actor.spec.defaultShell
+    : availableShellKeys[0] || 'ACORN_SPLIT';
   const chosenShell =
     Math.random() < 0.62
-      ? actor.spec.defaultShell
-      : shellKeys[Math.floor(Math.random() * shellKeys.length)];
-  const shellSpec = SHELLS[chosenShell];
+      ? defaultShell
+      : availableShellKeys[Math.floor(Math.random() * availableShellKeys.length)] || defaultShell;
+  const shellSpec = SHELLS[chosenShell] || SHELLS.ACORN_SPLIT;
 
   const perceivedWind = wind * preset.windAwareness;
   const muzzleX = actor.x + facing * 14;

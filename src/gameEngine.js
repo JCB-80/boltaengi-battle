@@ -913,7 +913,7 @@ export class GameEngine {
         const finalDmg = isCrit ? Math.round(baseDmg * 1.5) : baseDmg;
         const wasAlive = cart.alive;
         cart.takeDamage(finalDmg);
-        if (this.activeActor && cart.team !== this.activeActor.team) {
+        if (this.activeActor && cart.teamId !== this.activeActor.teamId) {
           this.turnTotalDamage = (this.turnTotalDamage || 0) + finalDmg;
           this.turnHitCount = (this.turnHitCount || 0) + 1;
         }
@@ -952,7 +952,7 @@ export class GameEngine {
         if (
           this.currentStageKey === 'ketsu' &&
           this.activeActor?.controller === 'human' &&
-          cart.team !== this.activeActor.team &&
+          cart.teamId !== this.activeActor.teamId &&
           (isCrit || this.turnHitCount >= 2) &&
           this.masteryRewardedTurn !== this.turnNumber
         ) {
@@ -1625,7 +1625,18 @@ export class GameEngine {
     actor.aimPower = plan.power;
     actor.skillMode = plan.skillMode || 'NORMAL';
     actor.useUltimate = Boolean(plan.useUltimate);
-    this.fireActiveActor();
+    const fired = this.fireActiveActor();
+    if (!fired) {
+      // AI 발사가 거부되면(예: 계획한 제한 탄약이 이미 소진) 기본탄으로 즉시 재계획해 발사한다.
+      // 그대로 두면 phase가 AIM에 머문 채 매 프레임 실패만 반복하는 AI 턴 하드락이 생긴다.
+      const fallbackShell = actor.spec?.defaultShell || 'ACORN_SPLIT';
+      actor.selectedShell = fallbackShell;
+      const retried = this.fireActiveActor();
+      if (!retried) {
+        actor.timelineTick += 90;
+        this.beginNextTurn(false);
+      }
+    }
   }
 
   stepProjectiles() {

@@ -7,6 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SHELLS, WORLD } from './config.js';
 import { BIOMES } from './terrain.js';
 
@@ -219,24 +220,117 @@ export class GameRenderer3D {
       this.composer.addPass(this.bloomPass);
       this.smaaPass = new SMAAPass(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio());
       this.composer.addPass(this.smaaPass);
+      // Cinematic Realism Grade: filmic contrast/saturation + lens chromatic fringe + vignette + fine grain
+      this.gradePass = new ShaderPass({
+        uniforms: {
+          tDiffuse: { value: null },
+          uTime: { value: 0 },
+          uVignette: { value: 0.9 },
+          uChroma: { value: 0.0018 },
+          uGrain: { value: 0.028 },
+          uContrast: { value: 1.06 },
+          uSaturation: { value: 1.1 },
+        },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform float uTime, uVignette, uChroma, uGrain, uContrast, uSaturation;
+          varying vec2 vUv;
+          float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          void main(){
+            vec2 c = vUv - 0.5;
+            float r2 = dot(c, c);
+            // Radial chromatic aberration (strongest at the frame edges like a real lens)
+            vec2 off = c * r2 * uChroma * 8.0;
+            vec3 col;
+            col.r = texture2D(tDiffuse, vUv + off).r;
+            col.g = texture2D(tDiffuse, vUv).g;
+            col.b = texture2D(tDiffuse, vUv - off).b;
+            // Filmic contrast + saturation
+            col = (col - 0.5) * uContrast + 0.5;
+            float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = mix(vec3(l), col, uSaturation);
+            // Soft optical vignette
+            col *= 1.0 - 0.38 * uVignette * smoothstep(0.16, 0.5, r2);
+            // Fine film grain (animated)
+            col += (hash(vUv * vec2(1920.0, 1080.0) + fract(uTime) * 37.0) - 0.5) * uGrain;
+            gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+          }
+        `,
+      });
+      this.composer.addPass(this.gradePass);
     } catch (_) {
       this.composer = null;
     }
   }
 
+  _applyAiBakeryTextures() {
+    // AI-generated photoreal textures (Gemini image API → assets/ai/*.jpg).
+    // Cloud sky luminance is blended into the biome-tinted gradient; bread/cream materials get real macro maps.
+    const loader = new THREE.TextureLoader();
+    const load = (file, repeat, onLoad) => {
+      loader.load(
+        `./assets/ai/${file}`,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          tex.anisotropy = 8;
+          if (repeat) tex.repeat.set(repeat[0], repeat[1]);
+          tex.needsUpdate = true;
+          onLoad(tex);
+        },
+        undefined,
+        () => {}
+      );
+    };
+    load('bakery_sky_clouds.jpg', [1, 1], (tex) => {
+      this.skyMat.uniforms.uSkyTex.value = tex;
+      this.skyMat.uniforms.uSkyMix.value = 1.0;
+    });
+    const m = this.bakeryMats;
+    if (m) {
+      load('bread_crust.jpg', [2, 2], (tex) => {
+        m.biscuitMat.map = tex;
+        m.biscuitMat.roughness = 0.58;
+        m.biscuitMat.needsUpdate = true;
+      });
+      load('wafer_cookie.jpg', [2, 2], (tex) => {
+        m.waferMat.map = tex;
+        m.waferMat.needsUpdate = true;
+      });
+      load('choco_glaze.jpg', [2, 2], (tex) => {
+        m.chocoMat.map = tex;
+        m.chocoMat.roughness = 0.14;
+        m.chocoMat.needsUpdate = true;
+      });
+      load('whipped_cream.jpg', [2, 2], (tex) => {
+        m.icingMat.map = tex;
+        m.icingMat.needsUpdate = true;
+      });
+    }
+  }
+
   _buildParallaxBakery() {
-    // Layer 1 (Far): Pastel Bakery Sky Backdrop Plane
+    // Layer 1 (Far): Pastel Bakery Sky Backdrop Plane (biome gradient × photoreal AI cloud sky luminance)
     this.skyMat = new THREE.ShaderMaterial({
       uniforms: {
         uTop: { value: new THREE.Color(0x60a5fa) },
         uMid: { value: new THREE.Color(0xbae6fd) },
         uBot: { value: new THREE.Color(0xfef3c7) },
+        uSkyTex: { value: null },
+        uSkyMix: { value: 0.0 },
       },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `
-        uniform vec3 uTop, uMid, uBot; varying vec2 vUv;
+        uniform vec3 uTop, uMid, uBot; uniform sampler2D uSkyTex; uniform float uSkyMix; varying vec2 vUv;
         void main() {
           vec3 c = vUv.y > 0.5 ? mix(uMid, uTop, (vUv.y - 0.5) * 2.0) : mix(uBot, uMid, vUv.y * 2.0);
+          if (uSkyMix > 0.5) {
+            vec3 t = texture2D(uSkyTex, vec2(vUv.x, clamp(vUv.y, 0.0, 1.0))).rgb;
+            float lum = dot(t, vec3(0.299, 0.587, 0.114));
+            vec3 cloud = c * (0.62 + 0.62 * lum) + vec3(0.05, 0.05, 0.06) * smoothstep(0.62, 0.95, lum);
+            c = mix(c, cloud, 0.9);
+          }
           gl_FragColor = vec4(c, 1.0);
         }
       `,
@@ -270,6 +364,7 @@ export class GameRenderer3D {
     const waferMat = new THREE.MeshPhysicalMaterial({ color: 0xfde68a, roughness: 0.35, clearcoat: 0.5 });
     const chocoMat = new THREE.MeshPhysicalMaterial({ color: 0x4a2414, roughness: 0.16, clearcoat: 0.92, metalness: 0.05 });
     const icingMat = new THREE.MeshPhysicalMaterial({ color: 0xfff1f5, roughness: 0.22, clearcoat: 0.85 });
+    this.bakeryMats = { biscuitMat, waferMat, chocoMat, icingMat };
 
     for (const side of [-1, 1]) {
       const tower = new THREE.Group();
@@ -340,6 +435,8 @@ export class GameRenderer3D {
     this.cloudSea.rotation.x = -Math.PI * 0.42;
     this.cloudSea.position.set(0, wy(WORLD.SEA_LEVEL) - 0.35, -1.2);
     this.scene.add(this.cloudSea);
+
+    this._applyAiBakeryTextures();
   }
 
   _buildTerrainLayer() {
@@ -1111,8 +1208,9 @@ export class GameRenderer3D {
     }
     this.camera.lookAt(this.camera.position.x * 0.65, this.camera.position.y, 0);
 
-    // 5. Render High-End PBR WebGL Scene (with UnrealBloom + SMAA) + Crisp 2D HUD Overlay
+    // 5. Render High-End PBR WebGL Scene (with UnrealBloom + SMAA + Cinematic Realism Grade) + Crisp 2D HUD Overlay
     if (this.composer) {
+      if (this.gradePass) this.gradePass.uniforms.uTime.value = this.time;
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
