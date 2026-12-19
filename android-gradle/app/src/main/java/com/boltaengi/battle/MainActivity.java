@@ -24,6 +24,7 @@ import android.os.Vibrator;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -806,6 +807,26 @@ public class MainActivity extends Activity implements PurchasesUpdatedListener {
             if (userId == null || userId.trim().isEmpty() || nickname == null) return;
             SharedPreferences prefs = getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE);
             prefs.edit().putString("nick_" + userId.trim(), nickname.trim()).apply();
+        }
+
+        @JavascriptInterface
+        public void performHapticFeedback(final String styleName) {
+            // Android 권장 Transient 햅틱: HapticFeedbackConstants(KEYBOARD_TAP/VIRTUAL_KEY/CONTEXT_CLICK)
+            int constant = HapticFeedbackConstants.KEYBOARD_TAP;
+            if ("HapticFeedbackConstants.CONTEXT_CLICK".equals(styleName)) {
+                constant = HapticFeedbackConstants.CONTEXT_CLICK;
+            } else if ("HapticFeedbackConstants.VIRTUAL_KEY".equals(styleName)) {
+                constant = HapticFeedbackConstants.VIRTUAL_KEY;
+            } else if ("HapticFeedbackConstants.CLOCK_TICK".equals(styleName)) {
+                constant = HapticFeedbackConstants.CLOCK_TICK;
+            }
+            try {
+                final WebView view = webView;
+                if (view != null) {
+                    view.performHapticFeedback(constant);
+                }
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface

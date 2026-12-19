@@ -2,8 +2,10 @@
 import { CHARACTERS, CHARACTER_LIST, SHELLS, SKILL_MODES, WORLD } from './config.js?v=27';
 import { drawSpiritAvatar, drawPetMagnifierFrame } from './renderer.js?v=41';
 import { GameRenderer3D } from './renderer3d.js?v=16';
-import { GameEngine } from './gameEngine.js?v=50';
-import { initBakeryCommercialUi } from './bakeryUi.js?v=12';
+import { GameEngine } from './gameEngine.js?v=51';
+import { initBakeryCommercialUi } from './bakeryUi.js?v=13';
+import { hapticTick } from './haptics.js';
+import { initStoryHooks, showOpeningHook } from './storyHooks.js';
 import {
   loadUserProfile,
   saveUserProfile,
@@ -198,6 +200,7 @@ const engine = new GameEngine({
     }
   },
 });
+initStoryHooks({ engine });
 
 let prevAlertWeather = 'CLEAR';
 let rainBannerUntil = 0;
@@ -730,8 +733,8 @@ function endPointerDrag(e) {
   engine.dragState.active = false;
 
   // 충분히 당겼다가 놓았을 때 즉시 발사 (짧게 취소하면 조준값만 유지)
-  if (screenPull >= 12 && engine.phase === 'AIM' && engine.activeActor?.controller === 'human') {
-    engine.fireActiveActor();
+  if (screenPull >= 12) {
+    engine.requestPrimaryAction();
   } else {
     engine.notifyHud();
   }
@@ -838,15 +841,16 @@ ui.powerRange.addEventListener('input', () => {
 
 function handlePrimaryAction() {
   engine.audio.ensureContext();
-  if (engine.phase === 'FLIGHT' && engine.activeActor?.controller === 'human') {
-    engine.triggerAirSkill();
-  } else if (engine.phase === 'AIM' && engine.activeActor?.controller === 'human') {
-    engine.fireActiveActor();
-  }
+  hapticTick();
+  // 120ms 입력 버퍼 경유: 페이즈 전환 직후 탭도 씹히지 않는다.
+  engine.requestPrimaryAction();
 }
 
 ui.fireActionBtn.addEventListener('click', handlePrimaryAction);
-ui.floatingAirBtn.addEventListener('click', () => engine.triggerAirSkill());
+ui.floatingAirBtn.addEventListener('click', () => {
+  hapticTick();
+  engine.requestPrimaryAction();
+});
 
 // --- 소셜 매칭 · 회원가입 · 친구 초대 · 반/학교 대전 · 랜덤 만나기 상태 ---
 let currentSocialHub = 'classic'; // 'classic' | 'friend' | 'school' | 'random'
@@ -1365,6 +1369,7 @@ function launchMatchSpec(spec) {
     matchLabel: spec.matchLabel,
   });
   engine.audio.startBattleBgm(engine.terrain?.activeMapKey || ui.mapSelect.value);
+  void showOpeningHook();
 }
 
 function restartWithCurrentOptions() {
@@ -2422,17 +2427,22 @@ window.addEventListener('keyup', (e) => {
 // --- 고정 60Hz 타임스텝 메인 루프 ---
 let lastTime = performance.now();
 let accumulator = 0;
-const FIXED_DT = 1000 / 60;
+const FIXED_DT_SEC = 1 / 60;
+const MAX_FRAME_DT_SEC = 0.05; // 프레임 드랍 시 델타 최대 50ms — 물리 뚫림 방지
 
 function gameLoop(now) {
-  const delta = Math.min(64, now - lastTime);
+  const rawDtSec = Math.max(0, (now - lastTime) / 1000);
+  const dt = Math.min(0.05, rawDtSec); // delta time clamp: dt <= 0.05s
   lastTime = now;
-  accumulator += delta;
+  accumulator += dt;
 
-  while (accumulator >= FIXED_DT) {
+  let steps = 0;
+  while (accumulator >= FIXED_DT_SEC && steps < 3) {
     engine.tick(heldKeys);
-    accumulator -= FIXED_DT;
+    accumulator -= FIXED_DT_SEC;
+    steps++;
   }
+  if (steps === 3) accumulator = Math.min(accumulator, FIXED_DT_SEC);
   requestAnimationFrame(gameLoop);
 }
 

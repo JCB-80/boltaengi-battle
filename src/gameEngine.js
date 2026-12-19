@@ -5,8 +5,11 @@ import { DestructibleTerrain } from './terrain.js?v=45';
 import { StructureManager } from './structures.js';
 import { CapsuleProjectile, CoasterCart } from './entities.js';
 import { computeAIShot } from './ai.js';
+import { getSawtoothTurnConfig, getKishotenketsuStage } from './stageFlow.js';
+import { hapticHit, hapticCrit } from './haptics.js';
 
 const Matter = window.Matter;
+const INPUT_BUFFER_MS = 120; // 입력 버퍼(120ms) — 페이즈 전환·히트스톱 중 발사 입력을 잠시 보관
 
 export class GameEngine {
   constructor({ renderer, onHudUpdate, onRemoteAction = null }) {
@@ -15,6 +18,13 @@ export class GameEngine {
     this.onRemoteAction = onRemoteAction;
     this.isRemoteMatch = false;
     this.audio = new ToyAudio();
+    this.onStoryEvent = null; // 스토리 훅(오프닝/바크) 이벤트 콜백
+    this.inputBufferMs = INPUT_BUFFER_MS;
+    this.inputBuffer = { action: null, timerMs: 0 };
+    this.waveState = null;
+    this.stageState = null;
+    this.currentStageKey = null;
+    this.masteryRewardedTurn = 0;
 
     this.matterEngine = Matter.Engine.create({
       enableSleeping: false,
@@ -187,6 +197,12 @@ export class GameEngine {
     this.hitstopFrames = 0;
     this.matchStartTime = performance.now();
     this.lastMatchScoreInfo = null;
+    this.inputBuffer = { action: null, timerMs: 0 };
+    this.waveState = null;
+    this.stageState = null;
+    this.currentStageKey = null;
+    this.masteryRewardedTurn = 0;
+    this._tenTwistDone = false;
 
     const terraces = this.terrain.generate(this.mapPreset);
     const roster = Array.isArray(customRoster) && customRoster.length >= 2
@@ -466,6 +482,32 @@ export class GameEngine {
       this.spawnFloatingText(WORLD.WIDTH * 0.5, 145, '🔥 서든데스! 템포 UP & 화력 강화!', '#FDE047', 23);
     }
 
+    // 톱니형 난이도 곡선 + 기승전결 4단계 메커니즘 교육
+    this.waveState = getSawtoothTurnConfig(this.turnNumber, this.getPlayerPerformanceBias());
+    const stage = getKishotenketsuStage(this.turnNumber);
+    if (stage.key !== this.currentStageKey) {
+      this.currentStageKey = stage.key;
+      this.stageState = stage;
+      this.spawnFloatingText(WORLD.WIDTH * 0.5, 196, stage.tip, '#A5F3FC', 20);
+      if (stage.stageTwist) {
+        this.spawnFloatingText(this.activeActor.x, this.activeActor.y - 104, `🔀 ${stage.stageTwist}`, '#FCA5A5', 19);
+        if (this.turnNumber >= stage.fromTurn && !this._tenTwistDone) {
+          // 전(轉) 반전: 바람을 다시 돌리고 날씨를 뒤집어 판을 흔든다
+          this._tenTwistDone = true;
+          this.rollWind(false);
+          this.rollWind(false);
+          this.setWeather(this.weather === 'RAIN' ? 'CLEAR' : 'RAIN');
+        }
+      }
+    } else if (this.waveState.breather && this.turnNumber >= 4) {
+      this.spawnFloatingText(this.activeActor.x, this.activeActor.y - 100, '😌 휴식 웨이브 — 한숨 돌릴 차례!', '#86EFAC', 18);
+    } else if (this.waveState.tension >= 0.85) {
+      this.spawnFloatingText(this.activeActor.x, this.activeActor.y - 100, '⚡ 긴장 웨이브 — 상대 포격이 매섭다!', '#FDE047', 18);
+    }
+    if (firstTurn) {
+      this.onStoryEvent?.({ type: 'enter', actor: this.activeActor });
+    }
+
     this.spawnFloatingText(
       this.activeActor.x,
       this.activeActor.y - 78,
@@ -481,7 +523,51 @@ export class GameEngine {
     this.notifyHud();
   }
 
+  getPlayerPerformanceBias() {
+    // 성과 기반 DDA: 체력 우위면 난이도를 살짝 올리고, 밀리면 완화한다.
+    const me = this.carts.find((c) => c.controller === 'human' && c.alive);
+    const foe = this.carts.find((c) => c.controller !== 'human' && c.alive);
+    if (!me || !foe) return 0;
+    const hpDiff = (me.hp / Math.max(1, me.maxHp)) - (foe.hp / Math.max(1, foe.maxHp));
+    if (hpDiff > 0.35) return 0.1;
+    if (hpDiff < -0.35) return -0.15;
+    return 0;
+  }
+
+  /**
+   * 기본 발사/에어트리거 입력 요청. 지금 처리할 수 없으면 120ms 입력 버퍼에 보관한다.
+   */
+  requestPrimaryAction() {
+    if (this.phase === 'FLIGHT' && this.activeActor?.controller === 'human') {
+      return this.triggerAirSkill();
+    }
+    if (this.phase === 'AIM' && this.activeActor?.controller === 'human' && this.activeActor.alive) {
+      return this.fireActiveActor();
+    }
+    if (this.phase === 'SETTLE' || this.hitstopFrames > 0) {
+      this.inputBuffer.action = 'PRIMARY';
+      this.inputBuffer.timerMs = this.inputBufferMs;
+    }
+    return false;
+  }
+
+  updateInputBuffer() {
+    if (!this.inputBuffer.action) return;
+    this.inputBuffer.timerMs -= 1000 / 60;
+    if (this.inputBuffer.timerMs <= 0) {
+      this.inputBuffer.action = null;
+      this.inputBuffer.timerMs = 0;
+      return;
+    }
+    if (this.phase === 'AIM' && this.activeActor?.controller === 'human' && this.activeActor.alive) {
+      this.inputBuffer.action = null;
+      this.inputBuffer.timerMs = 0;
+      this.fireActiveActor();
+    }
+  }
+
   prepareAITurn() {
+    const wave = this.waveState || getSawtoothTurnConfig(this.turnNumber, this.getPlayerPerformanceBias());
     const plan = computeAIShot({
       actor: this.activeActor,
       carts: this.carts,
@@ -489,6 +575,7 @@ export class GameEngine {
       weather: this.weather,
       terrain: this.terrain,
       presetKey: this.aiPreset,
+      difficultyNoiseMult: wave.aiNoiseMult,
     });
     this.aiState.plan = plan;
     this.aiState.waitFrames = 32;
@@ -658,6 +745,7 @@ export class GameEngine {
     this.phase = 'FLIGHT';
     this.dragState.active = false;
     this.aiState.flightTicks = 0;
+    this.onStoryEvent?.({ type: 'attack', actor });
     this.notifyHud();
     return true;
   }
@@ -820,7 +908,10 @@ export class GameEngine {
       const dist = Math.hypot(cart.x - cx, cart.y - 14 - cy);
       if (dist < dmgRadius) {
         const ratio = Math.max(0.24, 1 - dist / (dmgRadius + 12));
-        const finalDmg = Math.max(5, Math.round(damage * ratio));
+        const baseDmg = Math.max(5, Math.round(damage * ratio));
+        const isCrit = dist < dmgRadius * 0.30; // 약점 직격(폭발 중심 30% 이내)이면 치명타
+        const finalDmg = isCrit ? Math.round(baseDmg * 1.5) : baseDmg;
+        const wasAlive = cart.alive;
         cart.takeDamage(finalDmg);
         if (this.activeActor && cart.team !== this.activeActor.team) {
           this.turnTotalDamage = (this.turnTotalDamage || 0) + finalDmg;
@@ -841,7 +932,37 @@ export class GameEngine {
           cart.applyKnockback(Math.cos(ang) * knock, Math.sin(ang) * knock - 2.6 * ratio);
         }
 
-        this.spawnFloatingText(cart.x, cart.y - 46, `-${finalDmg}`, '#F87171', isHeavySkill ? 23 : 20);
+        if (isCrit) {
+          // critical hit: 큰 데미지 숫자 + 짧은 셰이크·플래시 + 20ms 햅틱
+          this.spawnFloatingText(cart.x, cart.y - 58, `💥 치명타! -${finalDmg}`, '#FDE047', 27);
+          this.renderer.addShake(12);
+          this.renderer.addFlash('#FDE047', 0.22);
+          this.spawnBurst(cart.x, cart.y - 30, '#FDE047', 14, 5.6);
+          if (window.AndroidBridge?.performHapticFeedback) {
+            hapticCrit();
+          } else {
+            navigator.vibrate?.(18);
+          }
+        } else {
+          this.spawnFloatingText(cart.x, cart.y - 46, `-${finalDmg}`, '#F87171', isHeavySkill ? 23 : 20);
+        }
+        this.onStoryEvent?.({ type: isCrit ? 'crit' : 'hit', cart, attacker: this.activeActor, damage: finalDmg });
+
+        // 결(結) 숙련 시험: 치명타·콤보를 터뜨리면 턴당 1회 숙련 보상
+        if (
+          this.currentStageKey === 'ketsu' &&
+          this.activeActor?.controller === 'human' &&
+          cart.team !== this.activeActor.team &&
+          (isCrit || this.turnHitCount >= 2) &&
+          this.masteryRewardedTurn !== this.turnNumber
+        ) {
+          this.masteryRewardedTurn = this.turnNumber;
+          this.grantXp(10, '숙련 보상');
+          this.spawnFloatingText(this.activeActor.x, this.activeActor.y - 110, '🏅 숙련 보상 +10 XP!', '#86EFAC', 19);
+        }
+        if (wasAlive && !cart.alive) {
+          this.onStoryEvent?.({ type: 'kill', actor: this.activeActor, cart });
+        }
 
         // 크게 맞았을 때(22 이상 피해) 주인을 쳐다보는 불쌍한 얼굴 확대 컷인 발동!
         if (finalDmg >= 22 && cart.alive) {
@@ -1087,6 +1208,9 @@ export class GameEngine {
       });
       return;
     }
+
+    // 입력 버퍼(120ms): 페이즈 전환 직후 대기 중인 발사 입력을 소비
+    this.updateInputBuffer();
 
     // 강한 스킬 임팩트 히트스탑 (찰나의 정지로 타격감 극대화)
     if (this.hitstopFrames > 0) {
@@ -1692,6 +1816,14 @@ export class GameEngine {
       this.spawnFloatingText(WORLD.WIDTH * 0.5, 165, tag, '#FDE047', 25);
       if (this.activeActor && this.turnHitCount >= 2) {
         this.activeActor.ultGauge = Math.min(100, (this.activeActor.ultGauge || 0) + this.turnHitCount * 6);
+        // combo milestone: 짧은 플래시·셰이크 + 15ms 햅틱
+        this.renderer.addFlash('#FDE047', 0.16);
+        this.renderer.addShake(6);
+        if (window.AndroidBridge?.performHapticFeedback) {
+          hapticHit();
+        } else {
+          navigator.vibrate?.(15);
+        }
       }
     }
     this.phase = 'SETTLE';

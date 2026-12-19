@@ -7,7 +7,29 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles/main.css?v=85" />
+  <link rel="stylesheet" href="./styles/main.css?v=86" />
+  <style id="v3-mobile-controls">
+    /* v3 모바일 컨트롤: 터치 지연 제거(touch-action) · 하단 엄지 도달 · 48px 터치 타깃 · 10px 간격 */
+    #gameCanvas, .canvas-frame { touch-action: none; }
+    .control-dock { position: sticky; bottom: 0; gap: 10px; }
+    .control-dock button, .step-btn, .primary-fire-btn, .slim-fire-btn, .ult-chip, .shell-btn, .skill-chip, .mini-btn, .floating-icon-btn, .floating-lobby-btn, .floating-shell-btn { touch-action: manipulation; min-width: 48px; min-height: 48px; }
+    #gameScreen .control-dock .step-btn,
+    #gameScreen .control-dock .ult-chip,
+    #gameScreen .control-dock .mini-btn { min-width: 48px !important; min-height: 48px !important; }
+    #gameScreen .control-dock .slim-fire-btn { min-height: 48px !important; }
+    #gameScreen .floating-corner-card .floating-shell-btn { min-width: 48px !important; min-height: 48px !important; padding: 4px 6px !important; }
+    .floating-top-actions { gap: 10px; }
+    .floating-top-actions button, .ghost-btn-pill, .golden-oven-btn, .shop-buy-btn { touch-action: manipulation; min-height: 48px; }
+    @media (max-width: 420px) {
+      #gameScreen .floating-top-hud { top: 58px !important; left: 50% !important; width: auto !important; max-width: calc(100% - 12px) !important; padding: 3px 10px !important; gap: 4px !important; }
+      #gameScreen .floating-top-hud .hud-center-meta { width: auto; justify-content: center; gap: 5px !important; padding: 0 2px !important; min-width: 0 !important; }
+      #gameScreen .floating-top-hud .hud-turn-badge { padding: 2px 6px !important; font-size: 10px !important; }
+      #gameScreen .floating-top-hud .hud-wind-inline { gap: 4px !important; min-width: 0 !important; }
+      #gameScreen .floating-top-hud .hud-wind-text,
+      #gameScreen .floating-top-hud .weather-pill { font-size: 9.5px !important; padding: 1px 4px !important; }
+      #gameScreen .floating-top-hud .wind-meter-track { display: none !important; }
+    }
+  </style>
   <script type="importmap">
     {
       "imports": {
@@ -729,6 +751,12 @@
       </div>
       <button id="goldenOvenGachaBtn" type="button" class="golden-oven-btn">🎰 황금 오븐 무료 뽑기 (오늘 3/3회 남음)</button>
       <p id="goldenOvenStatus" class="social-hint" style="min-height:18px; color:#A7F3D0;"></p>
+      <div id="goldenOvenOddsBox" class="golden-odds-box" aria-live="polite">
+        <div class="golden-odds-title">📊 확률 공개표 · 소수점 둘째 자리 · 합계 100.00%</div>
+        <ul id="goldenOvenOddsList" class="golden-odds-list"></ul>
+        <p id="goldenOvenPityText" class="golden-odds-pity"></p>
+        <p id="goldenOvenOddsGuide" class="golden-odds-guide"></p>
+      </div>
       <div class="shop-tabs">
         <button type="button" class="shop-tab-btn active" data-shop-tab="hats">👒 모자/코스튬</button>
         <button type="button" class="shop-tab-btn" data-shop-tab="trails">🍯 시럽 궤적</button>
@@ -751,6 +779,6 @@
   </footer>
 
   <script src="./vendor/matter.min.js"></script>
-  <script type="module" src="./src/main.js?v=74"></script>
+  <script type="module" src="./src/main.js?v=75"></script>
 </body>
 </html>
