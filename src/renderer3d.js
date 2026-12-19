@@ -13,6 +13,22 @@ import { BIOMES } from './terrain.js';
 const W = WORLD.WIDTH;
 const H = WORLD.HEIGHT;
 
+// 저사양 모드: 소프트웨어 WebGL(SwiftShader·llvmpipe)이나 ?lowgfx=1 이면 블룸·SMAA·그림자를 줄여
+// 저사양 모바일에서도 프레임을 유지한다.
+function detectLowGfx() {
+  try {
+    if (/[?&]lowgfx=1/.test(window.location.search)) return true;
+    const probe = document.createElement('canvas').getContext('webgl');
+    if (!probe) return true;
+    const ext = probe.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(probe.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+    return /swiftshader|llvmpipe|software|basic render/i.test(name);
+  } catch (_) {
+    return false;
+  }
+}
+const LOW_GFX = detectLowGfx();
+
 // Convert 2D world coords (0..1600, 0..900 top-down) -> 3D Three.js coords (centered at 0,0)
 function wx(x) { return (x - W * 0.5) * 0.02; }
 function wy(y) { return (H * 0.5 - y) * 0.02; }
@@ -138,17 +154,18 @@ export class GameRenderer3D {
   }
 
   _initThree() {
+    // 일반 모드 antialias: true · 저사양(LOW_GFX) 모드는 해상도·후처리 축소로 대체
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.glCanvas,
-      antialias: true,
+      antialias: !LOW_GFX,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
+    this.renderer.setPixelRatio(LOW_GFX ? 1 : Math.min(window.devicePixelRatio || 1, 3));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !LOW_GFX;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
@@ -176,8 +193,8 @@ export class GameRenderer3D {
 
     this.sunLight = new THREE.DirectionalLight(0xfff1d0, 1.85);
     this.sunLight.position.set(12, 20, 18);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.castShadow = !LOW_GFX;
+    this.sunLight.shadow.mapSize.set(LOW_GFX ? 512 : 2048, LOW_GFX ? 512 : 2048);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 65;
     this.sunLight.shadow.camera.left = -22;
@@ -191,9 +208,9 @@ export class GameRenderer3D {
     rimLight.position.set(-14, 10, -10);
     this.scene.add(rimLight);
 
-    // Post-processing: RenderPass -> UnrealBloomPass -> SMAAPass
+    // Post-processing: RenderPass -> UnrealBloomPass -> SMAAPass (저사양 모드는 직접 렌더)
     this.composer = null;
-    try {
+    if (!LOW_GFX) try {
       const w = this.glCanvas.clientWidth || 1280;
       const h = this.glCanvas.clientHeight || 720;
       this.composer = new EffectComposer(this.renderer);
@@ -405,7 +422,7 @@ export class GameRenderer3D {
     const rect = this.parent.getBoundingClientRect();
     const cssW = Math.max(320, Math.round(rect.width || window.innerWidth));
     const cssH = Math.max(160, Math.round(rect.height || window.innerHeight));
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = LOW_GFX ? 1 : Math.min(window.devicePixelRatio || 1, 3);
 
     this.canvas.width = Math.round(cssW * dpr);
     this.canvas.height = Math.round(cssH * dpr);

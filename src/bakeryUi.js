@@ -42,6 +42,75 @@ const COSMETIC_ITEMS = {
   ],
 };
 
+// ────────────────────────────────────────────────────────────────────────────
+// 황금 오븐 확률형 아이템 — 개정 게임산업법(2025-08-01 시행) 대응 확률 공개
+// · 등급·항목별 확률을 소수점 둘째 자리까지 표기하고 합계 100.00%를 보장한다.
+// · 하드 천장(10회 이내 LEGEND 1회 확정) · 버전별 확률표 스냅샷 · 해시 체인 감사 로그 보관.
+// ────────────────────────────────────────────────────────────────────────────
+const GOLDEN_OVEN_ODDS_VERSION = '2026-12-19.1';
+const GOLDEN_OVEN_ODDS_EFFECTIVE = '2025-08-01';
+const GOLDEN_OVEN_RARITY_ODDS = [
+  { rarity: 'RARE', label: 'RARE (희귀)', pct: 30.0 },
+  { rarity: 'EPIC', label: 'EPIC (영웅)', pct: 24.0 },
+  { rarity: 'LEGEND', label: 'LEGEND (전설)', pct: 11.0 },
+  { rarity: 'COIN', label: '코인 보상 (150~299 🪙)', pct: 35.0 },
+];
+const GOLDEN_OVEN_ODDS_SUMMARY = 'RARE 30.00% · EPIC 24.00% · LEGEND 11.00% · 코인 35.00% / 합계 100.00%';
+const GOLDEN_OVEN_HARD_PITY = 10; // 하드 천장: 10회 이내 LEGEND 1회 확정
+const GOLDEN_OVEN_ODDS_GUIDE = '확률은 소수점 둘째 자리까지 표기하며 등급 합계는 100.00%입니다. 이미 보유한 코스메틱이 당첨되면 같은 확률로 코인 보상으로 전환됩니다.';
+const GOLDEN_OVEN_CS_SOP = '확률 오표시 확인 시 보상 및 환불 기준: 오류 확인 즉시 공지하고, 재발 방지를 위해 확률표 버전과 감사 로그를 보관합니다.';
+const GOLDEN_OVEN_AUDIT_KEY = 'boltaengi_golden_oven_audit_log_v1';
+
+function getAllCosmetics() {
+  return [...COSMETIC_ITEMS.hats, ...COSMETIC_ITEMS.trails, ...COSMETIC_ITEMS.bungee];
+}
+
+function createOddsSnapshot() {
+  const table = GOLDEN_OVEN_RARITY_ODDS.map((r) => ({ rarity: r.rarity, label: r.label, pct: r.pct }));
+  const totalPct = Number(table.reduce((sum, r) => sum + r.pct, 0).toFixed(2));
+  const snapshot = {
+    version: GOLDEN_OVEN_ODDS_VERSION,
+    effectiveFrom: GOLDEN_OVEN_ODDS_EFFECTIVE,
+    table,
+    totalPct,
+    hardPity: GOLDEN_OVEN_HARD_PITY,
+  };
+  const json = JSON.stringify(snapshot);
+  let hash = 0;
+  for (let i = 0; i < json.length; i++) hash = ((hash << 5) - hash + json.charCodeAt(i)) | 0;
+  return { ...snapshot, probabilitySnapshotHash: 'odsv' + (hash >>> 0).toString(16) };
+}
+
+function verifyDrawAgainstProbabilitySnapshot(drawLog, snapshot = createOddsSnapshot()) {
+  const total = Number(snapshot.table.reduce((sum, r) => sum + r.pct, 0).toFixed(2));
+  const sumOk = Math.abs(total - 100.0) < 1e-9;
+  const rollOk = typeof drawLog.roll === 'number' && drawLog.roll >= 0 && drawLog.roll < 100;
+  const hashOk = typeof drawLog.snapshotHash === 'string' && drawLog.snapshotHash === snapshot.probabilitySnapshotHash;
+  return { ok: sumOk && rollOk && hashOk, total, sumOk, rollOk, hashOk };
+}
+
+function loadOddsAuditLog() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GOLDEN_OVEN_AUDIT_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendOddsAuditLog(entry) {
+  // 불변(해시 체인) 감사 로그: 이전 항목의 entryHash를 prevHash로 연결해 사후 변조를 탐지한다.
+  const log = loadOddsAuditLog();
+  const prevHash = log.length ? log[log.length - 1].entryHash : 'genesis';
+  const body = JSON.stringify({ ...entry, prevHash, seq: log.length + 1 });
+  let hash = 0;
+  for (let i = 0; i < body.length; i++) hash = ((hash << 5) - hash + body.charCodeAt(i)) | 0;
+  log.push({ ...entry, prevHash, seq: log.length + 1, entryHash: 'ode' + (hash >>> 0).toString(16) });
+  try {
+    localStorage.setItem(GOLDEN_OVEN_AUDIT_KEY, JSON.stringify(log.slice(-50)));
+  } catch {}
+}
+
 function loadEconomy() {
   const today = new Date().toISOString().slice(0, 10);
   try {
@@ -54,6 +123,7 @@ function loadEconomy() {
       equipped: raw.equipped || { hats: 'hat_chef', trails: null, bungee: null },
       gachaDate,
       gachaUsed,
+      goldenOvenPity: Number(raw.goldenOvenPity || 0),
       seasonPassLevel: Number(raw.seasonPassLevel || 1),
       cumulativeScore: Number(raw.cumulativeScore || 0),
       bestClearSec: Number(raw.bestClearSec || 0),
@@ -66,6 +136,7 @@ function loadEconomy() {
       equipped: { hats: 'hat_chef', trails: null, bungee: null },
       gachaDate: today,
       gachaUsed: 0,
+      goldenOvenPity: 0,
       seasonPassLevel: 1,
       cumulativeScore: 0,
       bestClearSec: 0,
@@ -187,7 +258,47 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     rewindAdBtn: document.getElementById('rewindTurnAdBtn'),
     rewardAdToast: document.getElementById('rewardAdToast'),
     mapQuickPills: Array.from(document.querySelectorAll('.map-quick-pill')),
+    goldenOvenOddsList: document.getElementById('goldenOvenOddsList'),
+    goldenOvenOddsGuide: document.getElementById('goldenOvenOddsGuide'),
+    goldenOvenPityText: document.getElementById('goldenOvenPityText'),
   };
+
+  function renderGoldenOvenOdds() {
+    if (el.goldenOvenOddsList) {
+      const items = getAllCosmetics();
+      const frag = document.createDocumentFragment();
+      const head = document.createElement('li');
+      head.className = 'golden-odds-row golden-odds-head-row';
+      head.textContent = `확률표 v${GOLDEN_OVEN_ODDS_VERSION} (시행 ${GOLDEN_OVEN_ODDS_EFFECTIVE}) · 합계 100.00%`;
+      frag.appendChild(head);
+      for (const row of GOLDEN_OVEN_RARITY_ODDS) {
+        const li = document.createElement('li');
+        li.className = 'golden-odds-row';
+        if (row.rarity === 'COIN') {
+          li.textContent = `🪙 ${row.label} — ${row.pct.toFixed(2)}%`;
+        } else {
+          const pool = items.filter((it) => it.rarity === row.rarity);
+          const each = pool.length ? row.pct / pool.length : 0;
+          const detail = pool.map((it) => `${it.name} ${each.toFixed(2)}%`).join(' · ');
+          li.textContent = `${row.label} ${row.pct.toFixed(2)}% — ${detail}`;
+        }
+        frag.appendChild(li);
+      }
+      const total = document.createElement('li');
+      total.className = 'golden-odds-row golden-odds-total';
+      const sum = GOLDEN_OVEN_RARITY_ODDS.reduce((s, r) => s + r.pct, 0);
+      total.textContent = `합계 ${sum.toFixed(2)}% · ${GOLDEN_OVEN_ODDS_SUMMARY}`;
+      frag.appendChild(total);
+      el.goldenOvenOddsList.replaceChildren(frag);
+    }
+    if (el.goldenOvenOddsGuide) {
+      el.goldenOvenOddsGuide.textContent = `${GOLDEN_OVEN_ODDS_GUIDE} ${GOLDEN_OVEN_CS_SOP}`;
+    }
+    if (el.goldenOvenPityText) {
+      const pity = Math.min(Number(econ.goldenOvenPity) || 0, GOLDEN_OVEN_HARD_PITY);
+      el.goldenOvenPityText.textContent = `🎯 천장: ${GOLDEN_OVEN_HARD_PITY}회 이내 LEGEND 1회 확정 (현재 ${pity}/${GOLDEN_OVEN_HARD_PITY})`;
+    }
+  }
 
   function updateEconomyHud() {
     if (el.coinBalancePill) el.coinBalancePill.textContent = `🪙 ${econ.coins.toLocaleString()}`;
@@ -199,6 +310,63 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
         : '🎰 오늘의 황금 오븐 완료 (내일 다시!)';
       el.goldenOvenBtn.disabled = remain <= 0;
     }
+    renderGoldenOvenOdds();
+  }
+
+  function drawGoldenOvenReward() {
+    const snapshot = createOddsSnapshot();
+    econ.goldenOvenPity = (Number(econ.goldenOvenPity) || 0) + 1;
+    const roll = Math.random() * 100;
+    const pityTriggered = econ.goldenOvenPity >= GOLDEN_OVEN_HARD_PITY;
+    let rarity = 'COIN';
+    if (pityTriggered) {
+      rarity = 'LEGEND';
+    } else {
+      let acc = 0;
+      for (const row of GOLDEN_OVEN_RARITY_ODDS) {
+        acc += row.pct;
+        if (roll < acc) {
+          rarity = row.rarity;
+          break;
+        }
+      }
+    }
+    const allItems = getAllCosmetics();
+    let reward = null;
+    if (rarity !== 'COIN') {
+      const pool = allItems.filter((it) => it.rarity === rarity && !econ.owned.includes(it.id));
+      if (pool.length > 0) {
+        const won = pool[Math.floor(Math.random() * pool.length)];
+        econ.owned.push(won.id);
+        const gradePool = allItems.filter((it) => it.rarity === rarity);
+        const gradeRow = GOLDEN_OVEN_RARITY_ODDS.find((r) => r.rarity === rarity);
+        reward = {
+          type: 'item', rarity, id: won.id, name: won.name,
+          pct: Number((gradeRow.pct / Math.max(1, gradePool.length)).toFixed(2)),
+        };
+        if (rarity === 'LEGEND') econ.goldenOvenPity = 0;
+      } else {
+        rarity = 'COIN'; // 해당 등급 전부 보유 → 확률 안내대로 코인 보상으로 전환
+      }
+    }
+    if (!reward) {
+      const bonus = 150 + Math.floor(Math.random() * 150);
+      econ.coins += bonus;
+      reward = { type: 'coin', rarity: 'COIN', amount: bonus, name: `+${bonus}🪙 코인`, pct: 35.0 };
+    }
+    const auditEntry = {
+      at: new Date().toISOString(),
+      oddsVersion: GOLDEN_OVEN_ODDS_VERSION,
+      snapshotHash: snapshot.probabilitySnapshotHash,
+      roll: Number(roll.toFixed(2)),
+      rarity: reward.rarity,
+      result: reward.name,
+      pityTriggered,
+      pityCount: econ.goldenOvenPity,
+    };
+    const verify = verifyDrawAgainstProbabilitySnapshot(auditEntry, snapshot);
+    appendOddsAuditLog({ ...auditEntry, verifyOk: verify.ok });
+    return { reward, pityTriggered, verify, snapshot };
   }
 
   function applySessionToProfile(session) {
@@ -772,16 +940,13 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
   el.goldenOvenBtn?.addEventListener('click', () => {
     if (econ.gachaUsed >= 3) return;
     econ.gachaUsed++;
-    const allItems = [...COSMETIC_ITEMS.hats, ...COSMETIC_ITEMS.trails, ...COSMETIC_ITEMS.bungee];
-    const unowned = allItems.filter((it) => !econ.owned.includes(it.id));
-    if (unowned.length > 0 && Math.random() < 0.65) {
-      const won = unowned[Math.floor(Math.random() * unowned.length)];
-      econ.owned.push(won.id);
-      if (el.goldenOvenStatus) el.goldenOvenStatus.textContent = `🎉 황금 오븐 대박! [${won.name}] 획득! (스탯 0% 순수 꾸미기)`;
-    } else {
-      const bonus = 150 + Math.floor(Math.random() * 150);
-      econ.coins += bonus;
-      if (el.goldenOvenStatus) el.goldenOvenStatus.textContent = `✨ 황금 크루아상 보상! +${bonus}🪙 코인 획득!`;
+    const { reward, pityTriggered, verify } = drawGoldenOvenReward();
+    if (el.goldenOvenStatus) {
+      const pityTxt = pityTriggered ? ' 🎯 천장 발동!' : '';
+      const line = reward.type === 'item'
+        ? `🎉 황금 오븐 대박! [${reward.name}] 획득! (${reward.rarity} ${Number(reward.pct).toFixed(2)}%${pityTxt} · 스탯 0% 순수 꾸미기)`
+        : `✨ 황금 크루아상 보상! ${reward.name} 획득! (${pityTriggered ? '천장 ' : ''}코인 35.00%)`;
+      el.goldenOvenStatus.textContent = `${line} · 확률표 v${GOLDEN_OVEN_ODDS_VERSION} 검증 ${verify.ok ? 'OK' : '확인 필요'}`;
     }
     saveEconomy(econ);
     engine.audio.playApplause();

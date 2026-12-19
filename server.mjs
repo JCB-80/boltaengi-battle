@@ -212,7 +212,7 @@ export function startBattleServer(port = 8791, host = '127.0.0.1', options = {})
     return /^[a-z0-9.-]+$/i.test(rawHost);
   }
 
-  const STATIC_PREFIXES = ['styles/', 'src/', 'assets/', 'vendor/'];
+  const STATIC_PREFIXES = ['styles/', 'src/', 'assets/', 'vendor/', 'docs/story/'];
   const STATIC_FILES = new Set(['index.html', 'privacy.html', 'boltaengi-battle.apk', 'favicon.ico']);
 
   const server = http.createServer(async (req, res) => {

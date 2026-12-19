@@ -62,11 +62,13 @@ AI_PRESETS.hard = AI_PRESETS.lv4;
 /**
  * 가상 탄도 시뮬레이션을 통해 최적 발사 각도·파워·탄종·스킬 모드·에어트리거를 탐색합니다.
  */
-export function computeAIShot({ actor, carts, wind, weather = 'CLEAR', terrain, presetKey = 'lv3' }) {
+export function computeAIShot({ actor, carts, wind, weather = 'CLEAR', terrain, presetKey = 'lv3', difficultyNoiseMult = 1 }) {
   const preset = AI_PRESETS[presetKey] || AI_PRESETS.lv3;
   if (preset.passive) {
     return { skipTurn: true };
   }
+  // 톱니형 난이도 곡선 배수: 1.45면 조준 오차가 커져 완만, 0.70이면 정밀해져 긴장.
+  const noiseMult = Math.max(0.6, Math.min(1.6, Number(difficultyNoiseMult) || 1));
 
   const enemies = carts.filter((c) => c.alive && c.teamId !== actor.teamId);
   if (enemies.length === 0) return { skipTurn: true };
@@ -157,10 +159,10 @@ export function computeAIShot({ actor, carts, wind, weather = 'CLEAR', terrain, 
 
   const randSigned = () => (Math.random() - 0.5) + (Math.random() - 0.5);
   const finalElevation = Math.round(
-    Math.min(84, Math.max(12, bestPlan.elevation + randSigned() * preset.angleNoise))
+    Math.min(84, Math.max(12, bestPlan.elevation + randSigned() * preset.angleNoise * noiseMult))
   );
   const finalPower = Math.round(
-    Math.min(100, Math.max(18, bestPlan.power + randSigned() * preset.powerNoise))
+    Math.min(100, Math.max(18, bestPlan.power + randSigned() * preset.powerNoise * noiseMult))
   );
 
   // 궁극기 또는 전술 스킬 사용 판단

@@ -1,0 +1,415 @@
+{
+  "ok": true,
+  "schema_version": "story-pack/1.0",
+  "service": "hamankorea-story-writer",
+  "slug": "boltaengi-battle",
+  "game_title": "볼탱이 대전",
+  "genre": "action_brawler",
+  "genre_label": "액션 브롤러",
+  "language": "ko",
+  "tone": "밝고 통통 튀는 베이커리 토이 아레나 · 하만코리아 게임 톤(짧은 입말, 과한 설명 금지)",
+  "premise": "말랑 볼탱이들이 빵으로 만든 아레나에서 통통카를 몰고 탄성탄을 쏘아 상대를 떨어뜨리는 1:1 턴제 대전. 바람과 시럽 합동 콤보, 서든데스로 한 판을 뒤집는다.",
+  "input": {
+    "game_title": "볼탱이 대전",
+    "genre": "action_brawler",
+    "tone": "밝고 통통 튀는 베이커리 토이 아레나 · 하만코리아 게임 톤(짧은 입말, 과한 설명 금지)",
+    "premise": "말랑 볼탱이들이 빵으로 만든 아레나에서 통통카를 몰고 탄성탄을 쏘아 상대를 떨어뜨리는 1:1 턴제 대전. 바람과 시럽 합동 콤보, 서든데스로 한 판을 뒤집는다.",
+    "characters": [
+      {
+        "name": "모찌웅",
+        "role": "꿀벌 아기곰 · 아레나 루키"
+      },
+      {
+        "name": "딸기찹",
+        "role": "딸기 토끼 · 포수"
+      },
+      {
+        "name": "구름몽",
+        "role": "구름 강아지 · 수비수"
+      },
+      {
+        "name": "별찌",
+        "role": "우주 여우 · 라이벌"
+      }
+    ],
+    "chapters": [
+      {
+        "chapter": 1,
+        "title": "첫 발사"
+      },
+      {
+        "chapter": 2,
+        "title": "시럽 콤보"
+      },
+      {
+        "chapter": 3,
+        "title": "서든데스 반전"
+      },
+      {
+        "chapter": 4,
+        "title": "숙련의 보상"
+      }
+    ],
+    "language": "ko"
+  },
+  "opening_hook": {
+    "title": "15초 오프닝 훅 — 아레나 입장",
+    "duration_sec": 15,
+    "cut_count": 3,
+    "max_line_chars": 28,
+    "lines_within_limit": true,
+    "cuts": [
+      {
+        "cut": 1,
+        "seconds": 5,
+        "visual": "빵으로 만든 둥근 아레나, 토핑 관중",
+        "speaker": "관중",
+        "line": "경기 시작이다!",
+        "chars": 8,
+        "within_limit": true,
+        "skippable": true,
+        "source": "llm"
+      },
+      {
+        "cut": 2,
+        "seconds": 5,
+        "visual": "모찌웅이 통통카로 전력 돌진",
+        "speaker": "모찌웅",
+        "line": "통통카 돌진!",
+        "chars": 7,
+        "within_limit": true,
+        "skippable": true,
+        "source": "llm"
+      },
+      {
+        "cut": 3,
+        "seconds": 5,
+        "visual": "별찌가 우아하게 도발, 시럽 시계",
+        "speaker": "별찌",
+        "line": "준비됐지? 셋, 둘, 하나!",
+        "chars": 15,
+        "within_limit": true,
+        "skippable": true,
+        "source": "llm"
+      }
+    ]
+  },
+  "character_barks": [
+    {
+      "name": "모찌웅",
+      "role": "꿀벌 아기곰 · 아레나 루키",
+      "barks": {
+        "enter": {
+          "label_ko": "등장",
+          "lines": [
+            "모찌 출동!",
+            "간다!"
+          ]
+        },
+        "attack": {
+          "label_ko": "공격",
+          "lines": [
+            "통통!",
+            "탄성탄 발사!"
+          ]
+        },
+        "hit": {
+          "label_ko": "피격",
+          "lines": [
+            "앗!",
+            "흠, 아프네"
+          ]
+        },
+        "kill": {
+          "label_ko": "처치",
+          "lines": [
+            "끝냈다!",
+            "내 승리!"
+          ]
+        },
+        "down": {
+          "label_ko": "사망(재도전)",
+          "lines": [
+            "다시!",
+            "재도전한다!"
+          ]
+        }
+      },
+      "source": "llm"
+    },
+    {
+      "name": "딸기찹",
+      "role": "딸기 토끼 · 포수",
+      "barks": {
+        "enter": {
+          "label_ko": "등장",
+          "lines": [
+            "헤헤, 나왔다!",
+            "표적 확보!"
+          ]
+        },
+        "attack": {
+          "label_ko": "공격",
+          "lines": [
+            "조준 고정!",
+            "딸기 샷!"
+          ]
+        },
+        "hit": {
+          "label_ko": "피격",
+          "lines": [
+            "찔끔!",
+            "방심했네"
+          ]
+        },
+        "kill": {
+          "label_ko": "처치",
+          "lines": [
+            "정밀 타격!",
+            "넌 내 표적"
+          ]
+        },
+        "down": {
+          "label_ko": "사망(재도전)",
+          "lines": [
+            "앗, 쓰러져",
+            "다음엔 잡는다"
+          ]
+        }
+      },
+      "source": "llm"
+    },
+    {
+      "name": "구름몽",
+      "role": "구름 강아지 · 수비수",
+      "barks": {
+        "enter": {
+          "label_ko": "등장",
+          "lines": [
+            "구름몽 출현",
+            "바람 맡아라"
+          ]
+        },
+        "attack": {
+          "label_ko": "공격",
+          "lines": [
+            "살살 불어",
+            "흔들어라!"
+          ]
+        },
+        "hit": {
+          "label_ko": "피격",
+          "lines": [
+            "쿨럭!",
+            "바람이 샜다"
+          ]
+        },
+        "kill": {
+          "label_ko": "처치",
+          "lines": [
+            "포위 끝",
+            "포근히 끝냈다"
+          ]
+        },
+        "down": {
+          "label_ko": "사망(재도전)",
+          "lines": [
+            "흐어엉...",
+            "잠깐 쉬자"
+          ]
+        }
+      },
+      "source": "llm"
+    },
+    {
+      "name": "별찌",
+      "role": "우주 여우 · 라이벌",
+      "barks": {
+        "enter": {
+          "label_ko": "등장",
+          "lines": [
+            "여기군.",
+            "눈치 채셨나?"
+          ]
+        },
+        "attack": {
+          "label_ko": "공격",
+          "lines": [
+            "겨냥했다",
+            "한 방이면 끝"
+          ]
+        },
+        "hit": {
+          "label_ko": "피격",
+          "lines": [
+            "흥, 간지럽네",
+            "그 정도인가?"
+          ]
+        },
+        "kill": {
+          "label_ko": "처치",
+          "lines": [
+            "끝났군",
+            "무심한 미소"
+          ]
+        },
+        "down": {
+          "label_ko": "사망(재도전)",
+          "lines": [
+            "이런...",
+            "다시 보자"
+          ]
+        }
+      },
+      "source": "llm"
+    }
+  ],
+  "chapter_arcs": [
+    {
+      "chapter": 1,
+      "title": "첫 발사",
+      "goal": "첫 탄성탄을 적중시켜라",
+      "twist": "발사대가 흔들린다",
+      "clear_reward_line": "부서진 발사대 부품 획득",
+      "source": "llm"
+    },
+    {
+      "chapter": 2,
+      "title": "시럽 콤보",
+      "goal": "시럽으로 붙여 콤보를 잇자",
+      "twist": "시럽이 굳어 이동이 막힌다",
+      "clear_reward_line": "시럽 파츠 해금, 콤보 보너스 획득",
+      "source": "llm"
+    },
+    {
+      "chapter": 3,
+      "title": "서든데스 반전",
+      "goal": "서든데스에서 역전하라",
+      "twist": "아레나가 기울며 판이 바뀐다",
+      "clear_reward_line": "서든데스 승리로 희귀 스킨 획득",
+      "source": "llm"
+    },
+    {
+      "chapter": 4,
+      "title": "숙련의 보상",
+      "goal": "연속 승리로 숙련 등급 달성",
+      "twist": "룰이 강화되어 난도가 상승",
+      "clear_reward_line": "숙련 포인트로 통통카 업그레이드",
+      "source": "llm"
+    }
+  ],
+  "anti_pattern_check": {
+    "passed": true,
+    "raw_passed": true,
+    "rules": {
+      "mobile_max_chars": 28,
+      "visual_max_chars": 48,
+      "title_max_chars": 40,
+      "chapter_field_max_chars": 60,
+      "opening_hook_max_seconds": 15,
+      "cut_max_seconds": 6,
+      "hook_total_dialogue_max_chars": 84,
+      "require_skippable_cuts": true,
+      "require_visual_per_cut": true,
+      "require_speaker_per_cut": true,
+      "banned_exposition_patterns": [
+        "오래\\s*전",
+        "아주\\s*먼\\s*옛날",
+        "전설에\\s*따르면",
+        "전해져\\s*내려",
+        "이\\s*세계(는|의|에서)",
+        "세계관",
+        "설명하자면",
+        "배경은",
+        "줄거리는",
+        "설정은",
+        "알고\\s*있겠지만",
+        "다들\\s*알다시피"
+      ]
+    },
+    "checks": {
+      "text_wall": {
+        "passed": true,
+        "raw_violation_count": 0,
+        "raw_violations": [],
+        "violations": []
+      },
+      "unskippable_exposition": {
+        "passed": true,
+        "raw_violation_count": 0,
+        "raw_violations": [],
+        "violations": []
+      },
+      "mobile_char_limit": {
+        "passed": true,
+        "raw_violation_count": 0,
+        "raw_violations": [],
+        "violations": [],
+        "auto_trimmed": 0
+      }
+    },
+    "raw_violation_count": 0,
+    "unresolved_violations": [],
+    "auto_fixed_count": 0,
+    "auto_fixed": [],
+    "genre_hints": [
+      "시작 15초 안에 아레나 규칙 한 줄이 눈에 보여야 한다 — 세계관 강의 금지",
+      "한 컷당 대사 1문장, 28자 이내 — 연출(visual)으로 규칙을 보여 준다"
+    ],
+    "summary": "PASS · 모바일 28자 이내 · 15초 3컷 · 스킵 가능 · 텍스트 벽 0건"
+  },
+  "provenance": {
+    "opening_hook": "llm",
+    "character_barks": "llm",
+    "chapter_arcs": "llm"
+  },
+  "generator": {
+    "module": "story_writer.py",
+    "module_version": "1.0.0",
+    "mode": "llm",
+    "llm_requested": true,
+    "llm_used": true,
+    "llm_model": "gpt-5-mini-2025-08-07",
+    "llm_endpoint": "https://hamankorea-openai.openai.azure.com/openai/deployments/gpt-5-mini/chat/completions?api-version=2024-10-21",
+    "llm_latency_ms": 27872,
+    "llm_error": null,
+    "llm_attempts": [
+      {
+        "source": "azure-openai",
+        "url": "https://hamankorea-openai.openai.azure.com/openai/deployments/gpt-5-mini/chat/completions?api-version=2024-10-21",
+        "ok": true,
+        "json_mode": true,
+        "ms": 27872,
+        "usage": {
+          "completion_tokens": 4180,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": 0,
+            "audio_tokens": 0,
+            "reasoning_tokens": 3136,
+            "rejected_prediction_tokens": 0
+          },
+          "latency_checkpoint": {
+            "engine_tbt_ms": 6,
+            "engine_ttft_ms": 47,
+            "engine_ttlt_ms": 26905,
+            "pre_inference_ms": 94,
+            "service_tbt_ms": 6,
+            "service_ttft_ms": 265,
+            "service_ttlt_ms": 27099,
+            "user_visible_ttft_ms": 171
+          },
+          "prompt_tokens": 1117,
+          "prompt_tokens_details": {
+            "audio_tokens": 0,
+            "cached_tokens": 0
+          },
+          "total_tokens": 5297
+        }
+      }
+    ],
+    "fallback_reason": null,
+    "generated_at": "2026-12-19T04:19:24+00:00",
+    "content_sha256": "5f5a84055b96629bce214a243617ea280082952f5e7efa53768f7241093aba2c"
+  },
+  "warnings": []
+}
