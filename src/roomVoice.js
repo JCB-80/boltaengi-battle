@@ -1,4 +1,12 @@
 // Same-room, opt-in voice. The server relays signaling only; no audio is recorded.
+// 공용 STUN 서버: NAT 뒤 모바일 기기끼리도 P2P 음성 후보(ICE)가 수집되도록 한다.
+// (빈 ICE 목록이었을 때는 같은 NAT·회사/학교 Wi-Fi에서 ICE 후보가 하나도 없어 연결이 안 됐다.)
+export const VOICE_ICE_SERVERS = Object.freeze([
+  {urls: 'stun:stun.l.google.com:19302'},
+  {urls: 'stun:stun1.l.google.com:19302'},
+  {urls: 'stun:stun.cloudflare.com:3478'},
+]);
+
 export function initRoomVoice({ onlineClient }) {
   const open = document.getElementById('voiceOpenBtn');
   const resultOpen = document.getElementById('voiceResultOpenBtn');
@@ -138,7 +146,7 @@ export function initRoomVoice({ onlineClient }) {
     if (peer && peer.sessionId === remote.sessionId) return peer;
     if (peer) closePeer(remote.slot);
     if (gen !== generation || !stream || !context) return null;
-    const pc = new RTCPeerConnection({iceServers: []});
+    const pc = new RTCPeerConnection({iceServers: VOICE_ICE_SERVERS});
     peer = {slot: remote.slot, sessionId: remote.sessionId, pc, pendingIce: [], audio: null};
     connections.set(remote.slot, peer);
     for (const track of stream.getAudioTracks()) pc.addTrack(track, stream);
