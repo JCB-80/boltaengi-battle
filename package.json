@@ -1,10 +1,13 @@
 {
   "name": "puffpuffsiege",
-  "version": "1.0.0",
-  "description": "",
+  "version": "2.3.0",
+  "description": "볼탱이 대전 — 2.5D 베이커리 공성전 (iPhone 전용 · 확정형 과금 · 3D 캐릭터)",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test tests/*.test.mjs",
+    "serve": "node server.mjs",
+    "ios:web": "node scripts/copy-web-for-ios.mjs",
+    "check:android": "cd android && ./gradlew assembleDebug"
   },
   "keywords": [],
   "author": "",

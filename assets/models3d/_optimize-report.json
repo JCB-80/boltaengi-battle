@@ -1,0 +1,80 @@
+[
+  {
+    "srcId": "01",
+    "charId": "F20_MILKTEA",
+    "srcBytes": 165008,
+    "webBytes": 147200
+  },
+  {
+    "srcId": "02",
+    "charId": "M10_GAMJA",
+    "srcBytes": 1541548,
+    "webBytes": 452316
+  },
+  {
+    "srcId": "03",
+    "charId": "M05_SODAPIN",
+    "srcBytes": 1638632,
+    "webBytes": 519776
+  },
+  {
+    "srcId": "05",
+    "charId": "F18_STAR",
+    "srcBytes": 1792072,
+    "webBytes": 631312
+  },
+  {
+    "srcId": "06",
+    "charId": "F15_CHERRY",
+    "srcBytes": 1462244,
+    "webBytes": 378740
+  },
+  {
+    "srcId": "07",
+    "charId": "F16_CHOUX",
+    "srcBytes": 1844876,
+    "webBytes": 627596
+  },
+  {
+    "srcId": "08",
+    "charId": "F12_LEMON",
+    "srcBytes": 1529508,
+    "webBytes": 428564
+  },
+  {
+    "srcId": "09",
+    "charId": "F14_LAVENDU",
+    "srcBytes": 1569328,
+    "webBytes": 417488
+  },
+  {
+    "srcId": "10",
+    "charId": "F13_PEACH",
+    "srcBytes": 1567888,
+    "webBytes": 438732
+  },
+  {
+    "srcId": "11",
+    "charId": "F17_MACARON",
+    "srcBytes": 1760584,
+    "webBytes": 557044
+  },
+  {
+    "srcId": "12",
+    "charId": "M01_MOCHI",
+    "srcBytes": 1572956,
+    "webBytes": 467456
+  },
+  {
+    "srcId": "13",
+    "charId": "M02_PUDDING",
+    "srcBytes": 1751624,
+    "webBytes": 566592
+  },
+  {
+    "srcId": "14",
+    "charId": "M09_TOTORING",
+    "srcBytes": 1335824,
+    "webBytes": 264984
+  }
+]

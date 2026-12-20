@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>glb test</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"}}</script>
+<style>html,body{margin:0;background:#bfe4ff}canvas{display:block}</style></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGLRenderer({antialias:true});
+r.setSize(520,520); document.body.appendChild(r.domElement);
+r.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xbfe4ff);
+const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xe8d3b0, 2.2));
+const d = new THREE.DirectionalLight(0xfff4e0, 2.0); d.position.set(1.2,2.2,3.5); scene.add(d);
+const d2 = new THREE.DirectionalLight(0xffc9e5, 0.6); d2.position.set(-3,1,-2); scene.add(d2);
+const url = q.get('m') || '02.glb';
+new GLTFLoader().load(url.startsWith('http') ? url : './' + url, (g) => {
+  const o = g.scene;
+  o.traverse((n) => { if (n.isMesh) { if (q.get('n') === '1' && !n.geometry.attributes.normal) { n.geometry.computeVertexNormals(); n.material.flatShading = false; n.material.needsUpdate = true; } if (q.get('s') === '1') { n.material.side = THREE.DoubleSide; n.material.needsUpdate = true; } } });
+  const box = new THREE.Box3().setFromObject(o);
+  const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
+  o.position.sub(c); o.position.y += size.y / 2; o.position.y -= 0.5;
+  o.scale.setScalar(1.0 / size.y);
+  scene.add(o);
+  const yaw = Number(q.get('yaw') || 0) * Math.PI / 180;
+  const dist = 1.75;
+  cam.position.set(Math.sin(yaw) * dist, 0.15, Math.cos(yaw) * dist); cam.lookAt(0, 0.05, 0);
+  r.render(scene, cam);
+  window.__done = {size: size.toArray()};
+}, undefined, (e) => { window.__err = String(e); });
+</script></body></html>

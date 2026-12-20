@@ -10,6 +10,14 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SHELLS, WORLD } from './config.js';
 import { BIOMES } from './terrain.js';
+import { MODEL3D_META, hasModel3D } from './model3dRegistry.js';
+import {
+  disposeModel3dInstance,
+  initModel3d,
+  instantiateModel3d,
+  models3dEnabled,
+  setModels3dEnabled as persistModels3dPreference,
+} from './model3dLoader.js';
 
 const W = WORLD.WIDTH;
 const H = WORLD.HEIGHT;
@@ -127,6 +135,10 @@ export class GameRenderer3D {
     this._buildTrajectoryDots();
 
     // Dynamic entity pools
+    // 3D(.glb) 캐릭터 모델: 저사양/저장된 설정에 따라 지연 로드한다(기본은 ON, LOW_GFX면 OFF)
+    initModel3d({ lowGfx: LOW_GFX });
+    this.models3dEnabled = models3dEnabled();
+    this.model3dMounts = 0;
     this.charTextures = new Map();
     this.charAimTextures = new Map();
     this.cartMeshes = new Map();
@@ -795,6 +807,7 @@ export class GameRenderer3D {
   }
 
   _syncCarts(carts, activeActor, dragState) {
+    this._lastCarts = carts || [];
     const seen = new Set();
     for (const c of carts || []) {
       seen.add(c.id);
@@ -828,8 +841,9 @@ export class GameRenderer3D {
         card.position.set(0, 0.22, 0.05);
         grp.add(card);
         this.scene.add(grp);
-        entry = { grp, card, mat, shadow };
+        entry = { grp, card, mat, shadow, model: null, modelState: 'none' };
         this.cartMeshes.set(c.id, entry);
+        this._attachModel3d(c, entry);
       }
 
       const isGhost = !c.alive && c.ghostSupportReady;
@@ -848,6 +862,7 @@ export class GameRenderer3D {
       entry.grp.position.set(wx(c.x) + recoilOff + trembleX, wy(c.y) + 0.82 + trembleY, 0.85);
       entry.card.scale.x = c.facing >= 0 ? 1 : -1;
       entry.card.rotation.z = -(c.tiltAngle || 0) * 0.55;
+      this._updateModel3d(entry, c, { isPulling, isGhost, highPower });
 
       // Switch to aim sprite when pulling slingshot
       const targetTex = this._getCharTexture(c.spec.id, isPulling);
@@ -876,10 +891,121 @@ export class GameRenderer3D {
     for (const [id, entry] of this.cartMeshes.entries()) {
       if (!seen.has(id)) {
         this.scene.remove(entry.grp);
+        this._detachModel3d(entry);
         entry.mat.dispose();
         this.cartMeshes.delete(id);
       }
     }
+  }
+
+  // --- 3D(.glb) 캐릭터 모델 -------------------------------------------------
+  // 스프라이트 빌보드(entry.card)를 지우지 않고 그 위에 3D 모델을 얹는다.
+  // 모델이 도착하기 전/실패 시에는 기존 스프라이트가 그대로 보이므로 게임이 깨지지 않는다.
+  _attachModel3d(c, entry) {
+    const charId = c && c.spec && c.spec.id;
+    if (!this.models3dEnabled || !hasModel3D(charId)) return;
+    if (entry.modelState === 'loading' || entry.modelState === 'ready') return;
+    entry.modelState = 'loading';
+    entry.modelCharId = charId;
+    instantiateModel3d(charId).then((model) => {
+      // 로드가 끝나기 전에 카트가 사라졌을 수 있다.
+      if (this.cartMeshes.get(c.id) !== entry || !this.models3dEnabled) {
+        disposeModel3dInstance(model);
+        entry.modelState = 'none';
+        return;
+      }
+      if (!model) {
+        entry.modelState = 'failed';
+        return;
+      }
+      model.position.set(0, MODEL3D_META.footOffsetY, 0.05);
+      entry.model = model;
+      entry.modelMaterials = [];
+      model.traverse((node) => {
+        if (node.isMesh) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const mat of mats) if (mat) entry.modelMaterials.push(mat);
+          node.castShadow = !LOW_GFX;
+        }
+      });
+      entry.grp.add(model);
+      entry.card.visible = false;
+      entry.modelState = 'ready';
+      entry.modelBaseColors = entry.modelMaterials.map((mat) => (mat.color ? mat.color.clone() : null));
+      this.model3dMounts += 1;
+    });
+  }
+
+  _detachModel3d(entry) {
+    if (!entry || !entry.model) return;
+    entry.grp.remove(entry.model);
+    disposeModel3dInstance(entry.model);
+    entry.model = null;
+    entry.modelMaterials = null;
+    entry.modelBaseColors = null;
+    entry.modelState = 'none';
+    if (entry.card) entry.card.visible = true;
+    this.model3dMounts = Math.max(0, this.model3dMounts - 1);
+  }
+
+  _updateModel3d(entry, c, flags) {
+    const model = entry.model;
+    if (!model) return;
+    const { isPulling, isGhost, highPower } = flags;
+    const height = MODEL3D_META.targetHeightWorld;
+    const facing = c.facing >= 0 ? 1 : -1;
+    // 당길 때 살짝 늘어나고, 진행 중에는 좌우로 미세하게 흔들려 살아 있는 느낌을 준다.
+    const stretch = isPulling ? 1 + highPower * 0.05 : 1;
+    model.scale.set(facing * height, height * stretch, height);
+    model.rotation.z = -(c.tiltAngle || 0) * 0.32;
+    model.rotation.y = Math.sin(this.time * 0.9 + (c.slotIndex || 0) * 1.3) * 0.09
+      + (isPulling ? -0.16 * facing : 0);
+
+    const flash = c.mood === 'hurt' && c.moodTimer > 62 ? 0.85 : 0;
+    const ghost = isGhost ? 1 : 0;
+    for (let i = 0; i < (entry.modelMaterials || []).length; i++) {
+      const mat = entry.modelMaterials[i];
+      if (mat.emissive) {
+        mat.emissive.setRGB(flash, flash, flash);
+        if (mat.emissiveIntensity !== undefined) mat.emissiveIntensity = flash > 0 ? 1 : 0;
+      }
+      mat.transparent = ghost > 0;
+      mat.opacity = ghost ? 0.62 : 1;
+      const base = entry.modelBaseColors && entry.modelBaseColors[i];
+      if (base && mat.color) {
+        if (ghost) mat.color.setRGB(base.r * 0.6 + 0.25, base.g * 0.9 + 0.3, base.b * 0.9 + 0.35);
+        else mat.color.copy(base);
+      }
+    }
+  }
+
+  // 설정 토글: 켜면 현재 카트에 즉시 붙이고, 끄면 스프라이트로 되돌린다.
+  setModels3dEnabled(on) {
+    this.models3dEnabled = persistModels3dPreference(on);
+    for (const [id, entry] of this.cartMeshes.entries()) {
+      if (this.models3dEnabled) {
+        const cart = this._lastCarts ? this._lastCarts.find((cc) => cc.id === id) : null;
+        if (cart) this._attachModel3d(cart, entry);
+      } else {
+        this._detachModel3d(entry);
+      }
+    }
+    return this.models3dEnabled;
+  }
+
+  getModel3dStatus() {
+    let ready = 0;
+    let loading = 0;
+    for (const entry of this.cartMeshes.values()) {
+      if (entry.modelState === 'ready') ready += 1;
+      else if (entry.modelState === 'loading') loading += 1;
+    }
+    return {
+      enabled: this.models3dEnabled,
+      readyCarts: ready,
+      loadingCarts: loading,
+      totalCarts: this.cartMeshes.size,
+    };
   }
 
   _syncProjectiles(projectiles) {

@@ -1,0 +1,165 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+
+/* Begin PBXBuildFile section */
+        B00000000000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000001 /* AppDelegate.swift */; };
+        B00000000000000000000002 /* GameViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000002 /* GameViewController.swift */; };
+        B00000000000000000000003 /* LoopbackServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000003 /* LoopbackServer.swift */; };
+        B00000000000000000000004 /* AuthBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000004 /* AuthBridge.swift */; };
+        B00000000000000000000005 /* BillingBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000005 /* BillingBridge.swift */; };
+        B00000000000000000000006 /* ReviewBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000006 /* ReviewBridge.swift */; };
+        B00000000000000000000007 /* Web in Resources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000007 /* Web */; };
+        B00000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000008 /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+        C00000000000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+        C00000000000000000000002 /* GameViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViewController.swift; sourceTree = "<group>"; };
+        C00000000000000000000003 /* LoopbackServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackServer.swift; sourceTree = "<group>"; };
+        C00000000000000000000004 /* AuthBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthBridge.swift; sourceTree = "<group>"; };
+        C00000000000000000000005 /* BillingBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillingBridge.swift; sourceTree = "<group>"; };
+        C00000000000000000000006 /* ReviewBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewBridge.swift; sourceTree = "<group>"; };
+        C00000000000000000000007 /* Web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Web; sourceTree = "<group>"; };
+        C00000000000000000000008 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+        C00000000000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        C00000000000000000000010 /* BoltaengiBattle.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BoltaengiBattle.entitlements; sourceTree = "<group>"; };
+        C00000000000000000000011 /* BoltaengiBattle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BoltaengiBattle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+        F00000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+        100000000000000000000001 = {
+            isa = PBXGroup;
+            children = (100000000000000000000002 /* BoltaengiBattle */, 100000000000000000000004 /* Products */);
+            sourceTree = "<group>";
+        };
+        100000000000000000000002 /* BoltaengiBattle */ = {
+            isa = PBXGroup;
+            children = (C00000000000000000000001, C00000000000000000000002, C00000000000000000000003, C00000000000000000000004, C00000000000000000000005, C00000000000000000000006, C00000000000000000000009, C00000000000000000000010, C00000000000000000000008, C00000000000000000000007);
+            path = BoltaengiBattle;
+            sourceTree = "<group>";
+        };
+        100000000000000000000004 /* Products */ = {
+            isa = PBXGroup;
+            children = (C00000000000000000000011);
+            name = Products;
+            sourceTree = "<group>";
+        };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+        A00000000000000000000001 /* BoltaengiBattle */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 200000000000000000000002;
+            buildPhases = (300000000000000000000001, F00000000000000000000001, 400000000000000000000001);
+            buildRules = ();
+            dependencies = ();
+            name = BoltaengiBattle;
+            productName = BoltaengiBattle;
+            productReference = C00000000000000000000011;
+            productType = "com.apple.product-type.application";
+        };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+        E00000000000000000000001 /* Project object */ = {
+            isa = PBXProject;
+            attributes = {
+                BuildIndependentTargetsInParallel = YES;
+                LastSwiftUpdateCheck = 1600;
+                LastUpgradeCheck = 1600;
+                TargetAttributes = {
+                    A00000000000000000000001 = { CreatedOnToolsVersion = 16.0; };
+                };
+            };
+            buildConfigurationList = 200000000000000000000001;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = ko;
+            hasScannedForEncodings = 0;
+            knownRegions = (ko, en, Base);
+            mainGroup = 100000000000000000000001;
+            productRefGroup = 100000000000000000000004;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (A00000000000000000000001);
+        };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+        400000000000000000000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000007, B00000000000000000000008); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+        300000000000000000000001 /* Sources */ = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000004, B00000000000000000000005, B00000000000000000000006);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+        500000000000000000000001 /* Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = { CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; };
+            name = Debug;
+        };
+        500000000000000000000002 /* Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = { CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; };
+            name = Release;
+        };
+        500000000000000000000003 /* Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_ENTITLEMENTS = BoltaengiBattle/BoltaengiBattle.entitlements;
+                CURRENT_PROJECT_VERSION = 9;
+                ENABLE_PREVIEWS = NO;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = BoltaengiBattle/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+                MARKETING_VERSION = 2.3.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.boltaengi.battle;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = 1;
+            };
+            name = Debug;
+        };
+        500000000000000000000004 /* Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_ENTITLEMENTS = BoltaengiBattle/BoltaengiBattle.entitlements;
+                CURRENT_PROJECT_VERSION = 9;
+                ENABLE_PREVIEWS = NO;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = BoltaengiBattle/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+                MARKETING_VERSION = 2.3.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.boltaengi.battle;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = 1;
+            };
+            name = Release;
+        };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+        200000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (500000000000000000000001, 500000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        200000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (500000000000000000000003, 500000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+    };
+    rootObject = E00000000000000000000001 /* Project object */;
+}

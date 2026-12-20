@@ -1,14 +1,55 @@
 // Boltaengi Battle — Phase 2/3 Commercial UI Controller
-// 1) 4-Social One-Click Login (Google / Apple / Kakao / Naver — ZERO ID/PW, ZERO Guest, ZERO COPPA grade/class)
+// 1) 3-Social Login (Google / Apple / Kakao — 게스트 없음, 네이티브 OAuth 브리지 경유)
 // 2) 3-Card Diet Main Lobby (1v1 Quick / 2v2 Friend Duo / National School TOP 100)
 // 3) 2:2 Duo 4-Digit Party Code (?party=XXXX) & Ghost Support Bar
-// 4) Non-P2W Cosmetic Shop + 3x/Day Golden Oven Gacha + Rewarded 2x/Rewind Ads
+// 4) 확정형 상점: 코인 꾸미기 + 스타터팩 ₩1,900 · 광고 제거 ₩4,900 · 시즌 패스 ₩6,900 (확률형 없음)
+// 5) 오늘의 오븐: 하루 3회 '정해진' 보상 순환(확률 없음) + 보상형 광고(옵트인)·전면 광고 쿨다운
+// 6) 인앱 리뷰 훅(승리·연승 직후, 별점 게이팅 없음)
+import {
+  AUTH_PROVIDERS,
+  PROVIDER_LABELS,
+  accountLabelFor,
+  clearSession,
+  hasAuthBridge,
+  lastProvider,
+  loadSession,
+  nicknameTaken,
+  sanitizeNickname,
+  saveSession,
+  signIn,
+  upsertAccount,
+} from './authBridge.js';
+import {
+  AD_POLICY,
+  canShowInterstitial,
+  canShowRewarded,
+  createAdState,
+  normalizeAdState,
+  recordInterstitial,
+  recordRewarded,
+} from './adPolicy.js';
+import {
+  FIXED_PRODUCTS,
+  SEASON_PASS_TIERS,
+  applyPurchase,
+  formatKrw,
+  hasBillingBridge,
+  livePrice,
+  loadEntitlements,
+  ownedKind,
+  priceLabel,
+  productByKind,
+  productBySku,
+  requestPurchase,
+  requestRestore,
+  saveEntitlements,
+  seasonPassPendingTiers,
+} from './monetization.js';
+import { maybeRequestStoreReview } from './reviewHook.js';
 
-const SOCIAL_SESSION_KEY = 'boltaengi_social_session_v2';
 const ECONOMY_KEY = 'boltaengi_economy_v2';
-const TAKEN_NICKS_KEY = 'boltaengi_taken_nicknames_v1';
-const DEVICE_ACCOUNTS_KEY = 'boltaengi_device_accounts_v1';
-const ACCOUNT_NICKS_KEY = 'boltaengi_account_nicknames_v1';
+const AD_STATE_KEY = 'boltaengi_ad_state_v1';
+const SESSION_STARTED_KEY = 'boltaengi_session_started_v1';
 
 const DEFAULT_TOP_RANKERS = [
   { name: '번지마스터_K', score: 42800, bestSec: 16, wins: 14 },
@@ -43,72 +84,67 @@ const COSMETIC_ITEMS = {
 };
 
 // ────────────────────────────────────────────────────────────────────────────
-// 황금 오븐 확률형 아이템 — 개정 게임산업법(2025-08-01 시행) 대응 확률 공개
-// · 등급·항목별 확률을 소수점 둘째 자리까지 표기하고 합계 100.00%를 보장한다.
-// · 하드 천장(10회 이내 LEGEND 1회 확정) · 버전별 확률표 스냅샷 · 해시 체인 감사 로그 보관.
+// 오늘의 오븐 — 확률형 뽑기를 없애고 '정해진 보상 3개'를 순서대로 지급한다.
+// · 확률·천장·등급표를 쓰지 않으므로 2024-03 확률 표시 의무, 2025-08 3배 배상 대상이 아니다.
+// · 보상은 날짜(UTC)로 결정론적으로 순환하고, 카드에 무엇이 나오는지 미리 다 보여 준다.
 // ────────────────────────────────────────────────────────────────────────────
-const GOLDEN_OVEN_ODDS_VERSION = '2026-12-19.1';
-const GOLDEN_OVEN_ODDS_EFFECTIVE = '2025-08-01';
-const GOLDEN_OVEN_RARITY_ODDS = [
-  { rarity: 'RARE', label: 'RARE (희귀)', pct: 30.0 },
-  { rarity: 'EPIC', label: 'EPIC (영웅)', pct: 24.0 },
-  { rarity: 'LEGEND', label: 'LEGEND (전설)', pct: 11.0 },
-  { rarity: 'COIN', label: '코인 보상 (150~299 🪙)', pct: 35.0 },
+const DAILY_OVEN_SIZE = 3;
+const DAILY_OVEN_POOL = [
+  { type: 'coin', amount: 200, label: '🪙 코인 200' },
+  { type: 'coin', amount: 300, label: '🪙 코인 300' },
+  { type: 'item', id: 'hat_crown', label: '👑 버터 크루아상 왕관' },
+  { type: 'item', id: 'trail_choco', label: '🍫 초코 퐁뒤 궤적' },
+  { type: 'item', id: 'vfx_confetti', label: '🎉 베이커리 꽃가루 폭죽' },
+  { type: 'coin', amount: 250, label: '🪙 코인 250' },
+  { type: 'item', id: 'hat_macaron', label: '🎀 파스텔 마카롱 리본' },
+  { type: 'item', id: 'trail_rainbow', label: '🌈 무지개 슈가파우더' },
+  { type: 'coin', amount: 350, label: '🪙 코인 350' },
 ];
-const GOLDEN_OVEN_ODDS_SUMMARY = 'RARE 30.00% · EPIC 24.00% · LEGEND 11.00% · 코인 35.00% / 합계 100.00%';
-const GOLDEN_OVEN_HARD_PITY = 10; // 하드 천장: 10회 이내 LEGEND 1회 확정
-const GOLDEN_OVEN_ODDS_GUIDE = '확률은 소수점 둘째 자리까지 표기하며 등급 합계는 100.00%입니다. 이미 보유한 코스메틱이 당첨되면 같은 확률로 코인 보상으로 전환됩니다.';
-const GOLDEN_OVEN_CS_SOP = '확률 오표시 확인 시 보상 및 환불 기준: 오류 확인 즉시 공지하고, 재발 방지를 위해 확률표 버전과 감사 로그를 보관합니다.';
-const GOLDEN_OVEN_AUDIT_KEY = 'boltaengi_golden_oven_audit_log_v1';
 
 function getAllCosmetics() {
   return [...COSMETIC_ITEMS.hats, ...COSMETIC_ITEMS.trails, ...COSMETIC_ITEMS.bungee];
 }
 
-function createOddsSnapshot() {
-  const table = GOLDEN_OVEN_RARITY_ODDS.map((r) => ({ rarity: r.rarity, label: r.label, pct: r.pct }));
-  const totalPct = Number(table.reduce((sum, r) => sum + r.pct, 0).toFixed(2));
-  const snapshot = {
-    version: GOLDEN_OVEN_ODDS_VERSION,
-    effectiveFrom: GOLDEN_OVEN_ODDS_EFFECTIVE,
-    table,
-    totalPct,
-    hardPity: GOLDEN_OVEN_HARD_PITY,
-  };
-  const json = JSON.stringify(snapshot);
-  let hash = 0;
-  for (let i = 0; i < json.length; i++) hash = ((hash << 5) - hash + json.charCodeAt(i)) | 0;
-  return { ...snapshot, probabilitySnapshotHash: 'odsv' + (hash >>> 0).toString(16) };
+function utcDayIndex(now = Date.now()) {
+  return Math.floor(now / 86400000);
 }
 
-function verifyDrawAgainstProbabilitySnapshot(drawLog, snapshot = createOddsSnapshot()) {
-  const total = Number(snapshot.table.reduce((sum, r) => sum + r.pct, 0).toFixed(2));
-  const sumOk = Math.abs(total - 100.0) < 1e-9;
-  const rollOk = typeof drawLog.roll === 'number' && drawLog.roll >= 0 && drawLog.roll < 100;
-  const hashOk = typeof drawLog.snapshotHash === 'string' && drawLog.snapshotHash === snapshot.probabilitySnapshotHash;
-  return { ok: sumOk && rollOk && hashOk, total, sumOk, rollOk, hashOk };
+// 오늘 지급할 보상 3개 — 날짜로만 결정되고 사용자·결제·운에 따라 달라지지 않는다.
+function dailyOvenPlan(now = Date.now()) {
+  const base = utcDayIndex(now) % DAILY_OVEN_POOL.length;
+  const plan = [];
+  for (let i = 0; i < DAILY_OVEN_SIZE; i++) {
+    const entry = DAILY_OVEN_POOL[(base + i) % DAILY_OVEN_POOL.length];
+    plan.push({ index: i + 1, ...entry });
+  }
+  return plan;
 }
 
-function loadOddsAuditLog() {
+function loadAdState() {
   try {
-    const raw = JSON.parse(localStorage.getItem(GOLDEN_OVEN_AUDIT_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
+    return normalizeAdState(JSON.parse(localStorage.getItem(AD_STATE_KEY) || '{}'));
   } catch {
-    return [];
+    return createAdState();
   }
 }
 
-function appendOddsAuditLog(entry) {
-  // 불변(해시 체인) 감사 로그: 이전 항목의 entryHash를 prevHash로 연결해 사후 변조를 탐지한다.
-  const log = loadOddsAuditLog();
-  const prevHash = log.length ? log[log.length - 1].entryHash : 'genesis';
-  const body = JSON.stringify({ ...entry, prevHash, seq: log.length + 1 });
-  let hash = 0;
-  for (let i = 0; i < body.length; i++) hash = ((hash << 5) - hash + body.charCodeAt(i)) | 0;
-  log.push({ ...entry, prevHash, seq: log.length + 1, entryHash: 'ode' + (hash >>> 0).toString(16) });
+function saveAdState(state) {
   try {
-    localStorage.setItem(GOLDEN_OVEN_AUDIT_KEY, JSON.stringify(log.slice(-50)));
+    localStorage.setItem(AD_STATE_KEY, JSON.stringify(state));
   } catch {}
+  return state;
+}
+
+function sessionStartedAt() {
+  try {
+    const raw = Number(localStorage.getItem(SESSION_STARTED_KEY) || 0);
+    if (raw > 0) return raw;
+    const now = Date.now();
+    localStorage.setItem(SESSION_STARTED_KEY, String(now));
+    return now;
+  } catch {
+    return Date.now();
+  }
 }
 
 function loadEconomy() {
@@ -123,7 +159,9 @@ function loadEconomy() {
       equipped: raw.equipped || { hats: 'hat_chef', trails: null, bungee: null },
       gachaDate,
       gachaUsed,
-      goldenOvenPity: Number(raw.goldenOvenPity || 0),
+      winStreak: Number(raw.winStreak || 0),
+      rewardDay: raw.rewardDay || '',
+      claimedPassTier: Number(raw.claimedPassTier || 0),
       seasonPassLevel: Number(raw.seasonPassLevel || 1),
       cumulativeScore: Number(raw.cumulativeScore || 0),
       bestClearSec: Number(raw.bestClearSec || 0),
@@ -136,7 +174,9 @@ function loadEconomy() {
       equipped: { hats: 'hat_chef', trails: null, bungee: null },
       gachaDate: today,
       gachaUsed: 0,
-      goldenOvenPity: 0,
+      winStreak: 0,
+      rewardDay: '',
+      claimedPassTier: 0,
       seasonPassLevel: 1,
       cumulativeScore: 0,
       bestClearSec: 0,
@@ -152,58 +192,23 @@ function saveEconomy(econ) {
 }
 
 export function loadSocialSession() {
-  try {
-    const raw = localStorage.getItem(SOCIAL_SESSION_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return loadSession();
 }
 
 function saveSocialSession(session) {
-  try {
-    localStorage.setItem(SOCIAL_SESSION_KEY, JSON.stringify(session));
-  } catch {}
+  saveSession(session);
 }
 
 function normalizeNick(nick) {
   return String(nick || '').trim().toLowerCase().replace(/\s+/g, '');
 }
 
-function getTakenNickMap() {
-  const map = {};
-  for (const r of DEFAULT_TOP_RANKERS) {
-    map[normalizeNick(r.name)] = 'system_ranker';
-  }
-  try {
-    const saved = JSON.parse(localStorage.getItem(TAKEN_NICKS_KEY) || '{}');
-    if (saved && typeof saved === 'object') {
-      Object.assign(map, saved);
-    }
-  } catch {}
-  return map;
-}
-
-function isNicknameTaken(nick, myUserId = '') {
+// 닉네임 중복은 이 기기에서 확인한 계정들 + 연습용 AI 랭커 이름과 비교한다.
+function isNicknameTaken(nick, accountKey = '') {
   const key = normalizeNick(nick);
   if (!key) return false;
-  const map = getTakenNickMap();
-  const owner = map[key];
-  return Boolean(owner && owner !== myUserId);
-}
-
-function reserveNickname(nick, myUserId, oldNick = '') {
-  const key = normalizeNick(nick);
-  if (!key || !myUserId) return;
-  try {
-    const saved = JSON.parse(localStorage.getItem(TAKEN_NICKS_KEY) || '{}');
-    const oldKey = normalizeNick(oldNick);
-    if (oldKey && oldKey !== key && saved[oldKey] === myUserId) {
-      delete saved[oldKey];
-    }
-    saved[key] = myUserId;
-    localStorage.setItem(TAKEN_NICKS_KEY, JSON.stringify(saved));
-  } catch {}
+  if (DEFAULT_TOP_RANKERS.some((r) => normalizeNick(r.name) === key)) return true;
+  return nicknameTaken(nick, accountKey);
 }
 
 export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserProfile, loadUserProfile, onlineClient = null, handleOnlineRoomState = null, syncProfileWithServer = null }) {
@@ -249,8 +254,8 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     shopTabs: Array.from(document.querySelectorAll('.shop-tab-btn')),
     shopItemsGrid: document.getElementById('shopItemsGrid'),
     shopCoinText: document.getElementById('shopCoinText'),
-    goldenOvenBtn: document.getElementById('goldenOvenGachaBtn'),
-    goldenOvenStatus: document.getElementById('goldenOvenStatus'),
+    goldenOvenBtn: document.getElementById('dailyOvenBtn'),
+    goldenOvenStatus: document.getElementById('dailyOvenStatus'),
     ghostSupportBar: document.getElementById('ghostSupportBar'),
     ghostWindBtn: document.getElementById('ghostWindShieldBtn'),
     ghostSugarBtn: document.getElementById('ghostSugarBoostBtn'),
@@ -258,121 +263,118 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     rewindAdBtn: document.getElementById('rewindTurnAdBtn'),
     rewardAdToast: document.getElementById('rewardAdToast'),
     mapQuickPills: Array.from(document.querySelectorAll('.map-quick-pill')),
-    goldenOvenOddsList: document.getElementById('goldenOvenOddsList'),
-    goldenOvenOddsGuide: document.getElementById('goldenOvenOddsGuide'),
-    goldenOvenPityText: document.getElementById('goldenOvenPityText'),
+    dailyOvenList: document.getElementById('dailyOvenList'),
+    dailyOvenNote: document.getElementById('dailyOvenNote'),
+    fixedShopGrid: document.getElementById('fixedShopGrid'),
+    passTrackList: document.getElementById('passTrackList'),
+    billingStatus: document.getElementById('billingStatus'),
+    starterTopBtn: document.getElementById('starterTopBtn'),
+    passTopBtn: document.getElementById('passTopBtn'),
   };
 
-  function renderGoldenOvenOdds() {
-    if (el.goldenOvenOddsList) {
-      const items = getAllCosmetics();
+  // 오늘의 오븐 — 확률 없이 '오늘 받을 보상 3개'를 그대로 보여 준다.
+  function renderDailyOvenPlan() {
+    const plan = dailyOvenPlan();
+    if (el.dailyOvenList) {
       const frag = document.createDocumentFragment();
-      const head = document.createElement('li');
-      head.className = 'golden-odds-row golden-odds-head-row';
-      head.textContent = `확률표 v${GOLDEN_OVEN_ODDS_VERSION} (시행 ${GOLDEN_OVEN_ODDS_EFFECTIVE}) · 합계 100.00%`;
-      frag.appendChild(head);
-      for (const row of GOLDEN_OVEN_RARITY_ODDS) {
+      for (const item of plan) {
         const li = document.createElement('li');
-        li.className = 'golden-odds-row';
-        if (row.rarity === 'COIN') {
-          li.textContent = `🪙 ${row.label} — ${row.pct.toFixed(2)}%`;
-        } else {
-          const pool = items.filter((it) => it.rarity === row.rarity);
-          const each = pool.length ? row.pct / pool.length : 0;
-          const detail = pool.map((it) => `${it.name} ${each.toFixed(2)}%`).join(' · ');
-          li.textContent = `${row.label} ${row.pct.toFixed(2)}% — ${detail}`;
-        }
+        const done = econ.gachaUsed >= item.index;
+        li.className = `daily-oven-row${done ? ' claimed' : ''}`;
+        li.textContent = `${done ? '✅' : `회차 ${item.index}`} ${item.label}${done ? ' · 수령 완료' : ''}`;
         frag.appendChild(li);
       }
-      const total = document.createElement('li');
-      total.className = 'golden-odds-row golden-odds-total';
-      const sum = GOLDEN_OVEN_RARITY_ODDS.reduce((s, r) => s + r.pct, 0);
-      total.textContent = `합계 ${sum.toFixed(2)}% · ${GOLDEN_OVEN_ODDS_SUMMARY}`;
-      frag.appendChild(total);
-      el.goldenOvenOddsList.replaceChildren(frag);
+      el.dailyOvenList.replaceChildren(frag);
     }
-    if (el.goldenOvenOddsGuide) {
-      el.goldenOvenOddsGuide.textContent = `${GOLDEN_OVEN_ODDS_GUIDE} ${GOLDEN_OVEN_CS_SOP}`;
-    }
-    if (el.goldenOvenPityText) {
-      const pity = Math.min(Number(econ.goldenOvenPity) || 0, GOLDEN_OVEN_HARD_PITY);
-      el.goldenOvenPityText.textContent = `🎯 천장: ${GOLDEN_OVEN_HARD_PITY}회 이내 LEGEND 1회 확정 (현재 ${pity}/${GOLDEN_OVEN_HARD_PITY})`;
+    if (el.dailyOvenNote) {
+      el.dailyOvenNote.textContent = '확률·뽑기 없음 · 하루 3회, 위 3개 보상을 순서대로 확정 지급합니다. 매일 00:00(UTC)에 새로 고침됩니다.';
     }
   }
 
   function updateEconomyHud() {
     if (el.coinBalancePill) el.coinBalancePill.textContent = `🪙 ${econ.coins.toLocaleString()}`;
     if (el.shopCoinText) el.shopCoinText.textContent = `보유 코인: 🪙 ${econ.coins.toLocaleString()}`;
-    const remain = Math.max(0, 3 - econ.gachaUsed);
+    const remain = Math.max(0, DAILY_OVEN_SIZE - econ.gachaUsed);
     if (el.goldenOvenBtn) {
       el.goldenOvenBtn.textContent = remain > 0
-        ? `🎰 황금 오븐 무료 뽑기 (오늘 ${remain}/3회 남음)`
-        : '🎰 오늘의 황금 오븐 완료 (내일 다시!)';
+        ? `🎁 오늘의 오븐 보상 받기 (${remain}/${DAILY_OVEN_SIZE}회 남음)`
+        : '🎁 오늘 보상 완료 (내일 다시!)';
       el.goldenOvenBtn.disabled = remain <= 0;
     }
-    renderGoldenOvenOdds();
+    renderDailyOvenPlan();
   }
 
-  function drawGoldenOvenReward() {
-    const snapshot = createOddsSnapshot();
-    econ.goldenOvenPity = (Number(econ.goldenOvenPity) || 0) + 1;
-    const roll = Math.random() * 100;
-    const pityTriggered = econ.goldenOvenPity >= GOLDEN_OVEN_HARD_PITY;
-    let rarity = 'COIN';
-    if (pityTriggered) {
-      rarity = 'LEGEND';
+  // 정해진 순서대로만 지급한다(난수 없음). 이미 보유한 꾸미기면 같은 가치의 코인으로 바꿔 준다.
+  function claimDailyOvenReward() {
+    const plan = dailyOvenPlan();
+    const step = Math.max(0, Math.min(DAILY_OVEN_SIZE - 1, Number(econ.gachaUsed) || 0));
+    const item = plan[step];
+    let reward = item;
+    if (item.type === 'coin') {
+      econ.coins += item.amount;
+    } else if (econ.owned.includes(item.id)) {
+      const dup = 250;
+      econ.coins += dup;
+      reward = { ...item, label: `이미 보유 → 🪙 코인 ${dup}`, duplicate: true };
     } else {
-      let acc = 0;
-      for (const row of GOLDEN_OVEN_RARITY_ODDS) {
-        acc += row.pct;
-        if (roll < acc) {
-          rarity = row.rarity;
-          break;
-        }
-      }
+      econ.owned.push(item.id);
     }
-    const allItems = getAllCosmetics();
-    let reward = null;
-    if (rarity !== 'COIN') {
-      const pool = allItems.filter((it) => it.rarity === rarity && !econ.owned.includes(it.id));
-      if (pool.length > 0) {
-        const won = pool[Math.floor(Math.random() * pool.length)];
-        econ.owned.push(won.id);
-        const gradePool = allItems.filter((it) => it.rarity === rarity);
-        const gradeRow = GOLDEN_OVEN_RARITY_ODDS.find((r) => r.rarity === rarity);
-        reward = {
-          type: 'item', rarity, id: won.id, name: won.name,
-          pct: Number((gradeRow.pct / Math.max(1, gradePool.length)).toFixed(2)),
-        };
-        if (rarity === 'LEGEND') econ.goldenOvenPity = 0;
-      } else {
-        rarity = 'COIN'; // 해당 등급 전부 보유 → 확률 안내대로 코인 보상으로 전환
-      }
+    econ.gachaUsed += 1;
+    return reward;
+  }
+
+  let pendingAccount = null;
+  const loginErrorEl = document.getElementById('socialLoginError');
+
+  const providerNoteEl = document.getElementById('socialProviderNote');
+
+  function showLoginError(message, tone = 'error') {
+    const color = tone === 'ok' ? '#4ADE80' : '#FB7185';
+    const onNicknameStep = el.loginStepNickname && !el.loginStepNickname.classList.contains('hidden');
+    const target = onNicknameStep ? loginErrorEl : providerNoteEl;
+    if (!target) return;
+    target.style.color = color;
+    target.textContent = message;
+    target.classList.remove('hidden');
+  }
+
+  function hideLoginError() {
+    loginErrorEl?.classList.add('hidden');
+    providerNoteEl?.classList.add('hidden');
+  }
+
+  function showProviderStep() {
+    pendingAccount = null;
+    el.loginStepProviders?.classList.remove('hidden');
+    el.loginStepNickname?.classList.add('hidden');
+    hideLoginError();
+    syncProviderButtons();
+  }
+
+  // 네이티브가 알려 준 provider 설정 여부를 버튼에 그대로 표시한다(되는 척하지 않는다).
+  function syncProviderButtons() {
+    if (!el.loginBtns.length) return;
+    for (const btn of el.loginBtns) {
+      const provider = btn.dataset.provider || 'google';
+      const configured = Boolean(window.BoltaengAuth?.isConfigured?.(provider)) || provider === 'google' && hasAuthBridge() && !window.BoltaengAuth?.isConfigured;
+      btn.dataset.configured = configured ? '1' : '0';
+      btn.removeAttribute('aria-disabled');
     }
-    if (!reward) {
-      const bonus = 150 + Math.floor(Math.random() * 150);
-      econ.coins += bonus;
-      reward = { type: 'coin', rarity: 'COIN', amount: bonus, name: `+${bonus}🪙 코인`, pct: 35.0 };
+    if (!hasAuthBridge()) {
+      showLoginError('휴대폰에 설치한 《볼탱이 대전》 앱에서 Google·Apple·카카오 로그인을 사용할 수 있어요.', 'error');
+      return;
     }
-    const auditEntry = {
-      at: new Date().toISOString(),
-      oddsVersion: GOLDEN_OVEN_ODDS_VERSION,
-      snapshotHash: snapshot.probabilitySnapshotHash,
-      roll: Number(roll.toFixed(2)),
-      rarity: reward.rarity,
-      result: reward.name,
-      pityTriggered,
-      pityCount: econ.goldenOvenPity,
-    };
-    const verify = verifyDrawAgainstProbabilitySnapshot(auditEntry, snapshot);
-    appendOddsAuditLog({ ...auditEntry, verifyOk: verify.ok });
-    return { reward, pityTriggered, verify, snapshot };
+    const hint = document.getElementById('socialLastProviderHint');
+    const last = lastProvider();
+    if (hint) {
+      hint.textContent = last ? `지난번 ${PROVIDER_LABELS[last]} 계정으로 로그인했어요. 같은 계정이면 닉네임 입력 없이 바로 이어집니다.` : '';
+      hint.classList.toggle('hidden', !last);
+    }
   }
 
   function applySessionToProfile(session) {
     if (!session) return;
-    const providerLabels = { google: 'Google', apple: 'Apple', kakao: '카카오' };
-    const badge = providerLabels[session.provider] || 'Social';
+    const badge = PROVIDER_LABELS[session.provider] || 'Social';
     if (ui.profileSummaryText) {
       ui.profileSummaryText.textContent = `[${badge}] ${session.nickname} · 🏆 랭킹ID: ${session.nickname}`;
     }
@@ -394,131 +396,81 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     } catch {}
   }
 
-  function loadAccountNickMap() {
-    try {
-      return JSON.parse(localStorage.getItem(ACCOUNT_NICKS_KEY) || '{}') || {};
-    } catch {
-      return {};
-    }
-  }
-
-  function saveAccountNicknameForUid(userId, nickname) {
-    if (!userId || !nickname) return;
-    try {
-      const map = loadAccountNickMap();
-      map[userId] = nickname;
-      localStorage.setItem(ACCOUNT_NICKS_KEY, JSON.stringify(map));
-    } catch {}
-    try {
-      window.AndroidBridge?.saveDeviceAccountNickname?.(userId, nickname);
-    } catch {}
-  }
-
-  function getOrCreateWebDeviceAccount(provider) {
-    let map = {};
-    try {
-      map = JSON.parse(localStorage.getItem(DEVICE_ACCOUNTS_KEY) || '{}') || {};
-    } catch {}
-    if (!map[provider]?.userId) {
-      const randHex = Math.floor(100000 + Math.random() * 900000).toString(16);
-      const labelMap = {
-        google: '기기 연결 Google 계정',
-        kakao: '기기 연결 카카오 계정',
-        apple: '기기 연결 Apple 계정',
-      };
-      map[provider] = {
-        userId: `${provider}_${randHex}`,
-        accountLabel: labelMap[provider] || '기기 연결 계정',
-      };
-      try {
-        localStorage.setItem(DEVICE_ACCOUNTS_KEY, JSON.stringify(map));
-      } catch {}
-    }
-    const savedNick = loadAccountNickMap()[map[provider].userId] || '';
-    return {
-      provider,
-      userId: map[provider].userId,
-      accountLabel: map[provider].accountLabel,
-      savedNickname: savedNick,
-    };
-  }
-
-  let pendingDeviceAccount = null;
-
-  function showProviderStep() {
-    pendingDeviceAccount = null;
-    el.loginStepProviders?.classList.remove('hidden');
-    el.loginStepNickname?.classList.add('hidden');
-    document.getElementById('socialLoginError')?.classList.add('hidden');
-  }
-
-  function finalizeSocialLogin(accountInfo, nickname) {
-    const cleanNick = String(nickname || '').trim().slice(0, 16);
-    const uid = accountInfo.userId;
-    reserveNickname(cleanNick, uid);
-    saveAccountNicknameForUid(uid, cleanNick);
+  function finalizeSocialLogin(account, nickname) {
+    const cleanNick = sanitizeNickname(nickname);
+    if (cleanNick.length < 2) return;
+    upsertAccount({
+      provider: account.provider,
+      uid: account.uid,
+      nickname: cleanNick,
+      accountLabel: account.accountLabel || '',
+    });
     const session = {
-      provider: accountInfo.provider,
-      userId: uid,
-      accountLabel: accountInfo.accountLabel || '',
+      provider: account.provider,
+      uid: account.uid,
+      userId: `${account.provider}_${account.uid}`,
+      accountLabel: account.accountLabel || '',
       nickname: cleanNick,
       loggedInAt: Date.now(),
     };
     saveSocialSession(session);
     applySessionToProfile(session);
     el.loginOverlay?.classList.add('hidden');
-    showProviderStep();
+    el.loginStepNickname?.classList.add('hidden');
+    el.loginStepProviders?.classList.remove('hidden');
+    hideLoginError();
     engine.audio.ensureContext();
     engine.audio.startLobbyBgm();
     engine.audio.playSkillCharge();
   }
 
-  function handleDeviceAccountResolved(acct) {
-    if (!acct || !acct.userId) return;
-    const providerNames = { google: 'Google', kakao: '카카오', apple: 'Apple' };
-    const pTitle = providerNames[acct.provider] || '소셜';
-    const prefilledNick = (el.loginSchoolInput?.value || '').trim().slice(0, 16);
-    const existingNick = (acct.savedNickname || loadAccountNickMap()[acct.userId] || '').trim();
-
-    // 휴대폰 계정에 이미 저장된 닉네임이 있으면 아이디/비번·추가 입력 없이 즉시 원터치 로그인!
-    if (existingNick.length >= 2 && !isNicknameTaken(existingNick, acct.userId)) {
-      finalizeSocialLogin(acct, existingNick);
+  async function beginProviderLogin(provider) {
+    if (!AUTH_PROVIDERS.includes(provider)) return;
+    hideLoginError();
+    const label = PROVIDER_LABELS[provider] || '소셜';
+    const btn = el.loginBtns.find((b) => (b.dataset.provider || 'google') === provider);
+    btn?.classList.add('is-busy');
+    const result = await signIn(provider);
+    btn?.classList.remove('is-busy');
+    if (!result.ok) {
+      if (result.code !== 'cancelled') showLoginError(`⚠️ ${result.error}`);
       return;
     }
-    // 자동화 QA에서 미리 닉네임을 채운 경우도 즉시 통과 지원
-    if (prefilledNick.length >= 2 && !isNicknameTaken(prefilledNick, acct.userId)) {
-      finalizeSocialLogin(acct, prefilledNick);
+    const account = {
+      provider: result.provider,
+      uid: result.uid,
+      accountLabel: result.accountLabel || accountLabelFor(result.provider, result),
+    };
+    // 같은 계정으로 다시 로그인(기기 변경 포함) → 저장된 닉네임으로 즉시 복귀
+    if (result.returning && result.savedNickname) {
+      upsertAccount({ ...account, nickname: result.savedNickname });
+      finalizeSocialLogin(account, result.savedNickname);
       return;
     }
-
-    // 첫 로그인 계정 -> 2단계: 랭킹 아이디(닉네임) 지정 화면 노출
-    pendingDeviceAccount = acct;
+    pendingAccount = account;
     if (el.loginConnectedBadge) {
-      const detail = acct.accountLabel ? ` (${acct.accountLabel})` : '';
-      el.loginConnectedBadge.textContent = `✅ ${pTitle} 계정 연결됨${detail}`;
+      const detail = account.accountLabel ? ` (${account.accountLabel})` : '';
+      el.loginConnectedBadge.textContent = `✅ ${label} 계정 연결됨${detail}`;
     }
     el.loginStepProviders?.classList.add('hidden');
     el.loginStepNickname?.classList.remove('hidden');
     if (el.loginSchoolInput) {
-      if (existingNick) el.loginSchoolInput.value = existingNick;
+      el.loginSchoolInput.value = '';
       setTimeout(() => el.loginSchoolInput?.focus(), 60);
     }
   }
 
-  window.__onBoltaengDeviceAccountResult = (payload) => {
-    handleDeviceAccountResolved(payload);
-  };
-
-  // 1) 3-Social One-Tap Device Account Login Flow (Google / Kakao / Apple -> Nickname -> Ranking ID)
+  // 1) 3-Social Login Flow (Google / Apple / 카카오 → 닉네임 → 랭킹 ID)
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get('logout') === '1') {
-    try { localStorage.removeItem(SOCIAL_SESSION_KEY); } catch {}
+    clearSession();
     urlParams.delete('logout');
     const cleanUrl = `${window.location.pathname}${urlParams.toString() ? '?' + urlParams.toString() : ''}`;
     try { window.history.replaceState({}, '', cleanUrl); } catch {}
   }
   const existingSession = loadSocialSession();
   if (existingSession && existingSession.nickname) {
+    // 같은 기기 재실행은 저장된 세션으로 바로 이어 간다(기기 변경 시에는 다시 로그인).
     el.loginOverlay?.classList.add('hidden');
     applySessionToProfile(existingSession);
   } else {
@@ -527,7 +479,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
   }
 
   document.getElementById('socialLogoutBtn')?.addEventListener('click', () => {
-    try { localStorage.removeItem(SOCIAL_SESSION_KEY); } catch {}
+    clearSession();
     engine.audio.stopBgm();
     if (el.loginSchoolInput) el.loginSchoolInput.value = '';
     showProviderStep();
@@ -538,49 +490,33 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     showProviderStep();
   });
 
-  const loginErrorEl = document.getElementById('socialLoginError');
   el.loginSchoolInput?.addEventListener('input', () => {
-    const val = (el.loginSchoolInput.value || '').trim();
-    if (!loginErrorEl) return;
+    const val = sanitizeNickname(el.loginSchoolInput.value);
     if (val.length < 2) {
-      loginErrorEl.classList.add('hidden');
+      hideLoginError();
       return;
     }
-    const myUid = pendingDeviceAccount?.userId || '';
-    if (isNicknameTaken(val, myUid)) {
-      loginErrorEl.style.color = '#FB7185';
-      loginErrorEl.textContent = '⚠️ 이미 사용 중인 랭킹 아이디(닉네임)입니다! 다른 이름을 입력해 주세요.';
-      loginErrorEl.classList.remove('hidden');
+    if (isNicknameTaken(val, pendingAccount ? `${pendingAccount.provider}:${pendingAccount.uid}` : '')) {
+      showLoginError('⚠️ 이미 사용 중인 랭킹 아이디(닉네임)입니다! 다른 이름을 입력해 주세요.');
     } else {
-      loginErrorEl.style.color = '#4ADE80';
-      loginErrorEl.textContent = '✅ 사용 가능한 랭킹 아이디입니다!';
-      loginErrorEl.classList.remove('hidden');
+      showLoginError('✅ 사용 가능한 랭킹 아이디입니다!', 'ok');
     }
   });
 
   function submitChosenNickname() {
-    if (!pendingDeviceAccount) return;
-    const customNick = (el.loginSchoolInput?.value || '').trim().slice(0, 16);
+    if (!pendingAccount) return;
+    const customNick = sanitizeNickname(el.loginSchoolInput?.value || '');
     if (customNick.length < 2) {
-      if (loginErrorEl) {
-        loginErrorEl.style.color = '#FB7185';
-        loginErrorEl.textContent = '⚠️ 랭킹 아이디로 사용할 닉네임을 2자 이상 입력해 주세요!';
-        loginErrorEl.classList.remove('hidden');
-      }
+      showLoginError('⚠️ 랭킹 아이디로 사용할 닉네임을 2자 이상 입력해 주세요!');
       el.loginSchoolInput?.focus();
       return;
     }
-    if (isNicknameTaken(customNick, pendingDeviceAccount.userId)) {
-      if (loginErrorEl) {
-        loginErrorEl.style.color = '#FB7185';
-        loginErrorEl.textContent = '⚠️ 이미 사용 중인 랭킹 아이디입니다! 중복되지 않는 닉네임을 입력해 주세요.';
-        loginErrorEl.classList.remove('hidden');
-      }
+    if (isNicknameTaken(customNick, `${pendingAccount.provider}:${pendingAccount.uid}`)) {
+      showLoginError('⚠️ 이미 사용 중인 랭킹 아이디입니다! 중복되지 않는 닉네임을 입력해 주세요.');
       el.loginSchoolInput?.focus();
       return;
     }
-    loginErrorEl?.classList.add('hidden');
-    finalizeSocialLogin(pendingDeviceAccount, customNick);
+    finalizeSocialLogin(pendingAccount, customNick);
   }
 
   el.loginConfirmNickBtn?.addEventListener('click', submitChosenNickname);
@@ -595,13 +531,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     btn.addEventListener('click', () => {
       const provider = btn.dataset.provider || 'google';
       engine.audio.ensureContext();
-      if (typeof window.AndroidBridge?.requestDeviceAccountLogin === 'function') {
-        try {
-          window.AndroidBridge.requestDeviceAccountLogin(provider);
-          return;
-        } catch {}
-      }
-      handleDeviceAccountResolved(getOrCreateWebDeviceAccount(provider));
+      void beginProviderLogin(provider);
     });
   });
 
@@ -843,18 +773,16 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       if (el.myRankerSummaryBox) el.myRankerSummaryBox.querySelector('.sr-name').textContent = '⚠️ 닉네임은 2자 이상 입력해 주세요.';
       return;
     }
-    const sess = loadSocialSession() || { provider: 'google', userId: 'player', nickname: newNick };
-    if (isNicknameTaken(newNick, sess.userId)) {
+    const sess = loadSocialSession() || { provider: 'google', uid: 'local', userId: 'google_local', nickname: newNick };
+    if (isNicknameTaken(newNick, `${sess.provider}:${sess.uid}`)) {
       if (el.myRankerSummaryBox) {
         const nameEl = el.myRankerSummaryBox.querySelector('.sr-name');
         if (nameEl) nameEl.innerHTML = `<span style="color:#FB7185;">⚠️ "${newNick}"은(는) 이미 사용 중인 랭커 닉네임입니다!</span>`;
       }
       return;
     }
-    const oldNick = sess.nickname || '';
-    reserveNickname(newNick, sess.userId, oldNick);
-    saveAccountNicknameForUid(sess.userId, newNick);
     sess.nickname = newNick;
+    upsertAccount({ provider: sess.provider, uid: sess.uid, nickname: newNick, accountLabel: sess.accountLabel || '' });
     saveSocialSession(sess);
     applySessionToProfile(sess);
     renderScoreRankers();
@@ -878,9 +806,165 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
 
   el.schoolCloseBtn?.addEventListener('click', () => el.schoolTopModal?.classList.add('hidden'));
 
-  // 4) Non-P2W Cosmetic Shop & 3x/Day Golden Oven Gacha
+  // 4) 상점 — 코인 꾸미기 + 확정형 유료 3종 (확률형 없음)
+  let entitlements = loadEntitlements();
+  let adState = loadAdState();
+  let matchesSinceInterstitial = 0;
+  let pendingRewardKinds = new Set();
+
+  function syncBillingStatus(message = '', tone = '') {
+    if (!el.billingStatus) return;
+    el.billingStatus.textContent = message;
+    el.billingStatus.style.color = tone === 'error' ? '#FB7185' : tone === 'ok' ? '#4ADE80' : '#CBD5E1';
+  }
+
+  function renderFixedProducts() {
+    if (!el.fixedShopGrid) return;
+    el.fixedShopGrid.innerHTML = FIXED_PRODUCTS.map((product) => {
+      const owned = ownedKind(entitlements, product.kind);
+      const price = priceLabel(product, livePrice(product.sku));
+      const lines = product.lines.map((l) => `<li>${l}</li>`).join('');
+      return `<div class="fixed-pack-card${owned ? ' owned' : ''}" data-kind="${product.kind}">
+        <div class="fixed-pack-head">
+          <strong>${product.title}</strong>
+          <span class="fixed-pack-price">${owned ? '✅ 보유 중' : price}</span>
+        </div>
+        <ul class="fixed-pack-lines">${lines}</ul>
+        <p class="fixed-pack-note">${product.note}</p>
+        <button type="button" class="shop-buy-btn fixed-pack-buy" data-sku="${product.sku}" ${owned ? 'disabled' : ''}>
+          ${owned ? '✅ 적용됨' : `${price} 구매`}
+        </button>
+      </div>`;
+    }).join('');
+    el.fixedShopGrid.querySelectorAll('.fixed-pack-buy').forEach((btn) => {
+      btn.addEventListener('click', () => buyFixedProduct(btn.dataset.sku));
+    });
+    const adfree = productByKind('adfree');
+    if (el.starterTopBtn) el.starterTopBtn.classList.toggle('purchased', Boolean(entitlements.starter));
+    if (el.passTopBtn) el.passTopBtn.classList.toggle('purchased', Boolean(entitlements.seasonPass?.purchasedAt));
+    renderPassTrack();
+  }
+
+  function renderPassTrack() {
+    if (!el.passTrackList) return;
+    const owned = Boolean(entitlements.seasonPass?.purchasedAt);
+    const claimed = Number(econ.claimedPassTier || 0);
+    el.passTrackList.innerHTML = SEASON_PASS_TIERS.map((t) => {
+      const reached = owned && econ.cumulativeScore >= t.score;
+      const done = owned && claimed >= t.tier;
+      return `<li class="pass-track-row${done ? ' done' : reached ? ' ready' : ''}">
+        <span>Tier ${t.tier}</span><span>${t.label}</span><span>${done ? '✅' : reached ? '🎁 수령 가능' : `${t.score.toLocaleString()}점`}</span>
+      </li>`;
+    }).join('') + (owned ? '' : '<li class="pass-track-row muted"><span>잠김</span><span>시즌 패스를 구매하면 위 5단계 고정 보상을 받습니다.</span><span>-</span></li>');
+    const pending = seasonPassPendingTiers(econ.cumulativeScore, claimed, owned);
+    if (pending.length) {
+      for (const t of pending) {
+        if (t.reward.type === 'coin') econ.coins += t.reward.amount;
+        else if (!econ.owned.includes(t.reward.id)) econ.owned.push(t.reward.id);
+        econ.claimedPassTier = t.tier;
+      }
+      econ.seasonPassLevel = Math.max(1, Number(econ.claimedPassTier) || 1);
+      saveEconomy(econ);
+      updateEconomyHud();
+      syncBillingStatus(`🎁 시즌 패스 ${pending.map((t) => `Tier ${t.tier}`).join(', ')} 보상 지급 완료!`, 'ok');
+    }
+  }
+
+  // 구매 확정 처리 — 네이티브 결제 결과(또는 복원)가 왔을 때만 재화를 준다.
+  function grantPurchase(sku) {
+    const result = applyPurchase(entitlements, sku);
+    if (!result.granted) {
+      const reason = result.reason === 'already_owned' ? '이미 보유한 상품이에요.' : '상품 정보를 확인하지 못했어요.';
+      syncBillingStatus(reason, 'error');
+      return;
+    }
+    entitlements = saveEntitlements(result.entitlements);
+    const product = result.product;
+    if (product.grants.coins) econ.coins += product.grants.coins;
+    for (const id of product.grants.items || []) if (!econ.owned.includes(id)) econ.owned.push(id);
+    saveEconomy(econ);
+    engine.audio.playApplause();
+    syncBillingStatus(`✅ ${product.title} 적용 완료! ${product.lines.join(' · ')}`, 'ok');
+    renderShop();
+    syncRemoveAdsUi();
+  }
+
+  function buyFixedProduct(sku) {
+    const product = productBySku(sku);
+    if (!product) return;
+    engine.audio.ensureContext();
+    if (ownedKind(entitlements, product.kind)) {
+      syncBillingStatus('이미 보유한 상품이에요.', 'ok');
+      return;
+    }
+    if (!hasBillingBridge()) {
+      syncBillingStatus('스토어 결제는 휴대폰에 설치한 《볼탱이 대전》 앱에서 진행할 수 있어요.', 'error');
+      return;
+    }
+    const res = requestPurchase(sku);
+    if (!res.ok) {
+      syncBillingStatus(`⚠️ ${res.error}`, 'error');
+      return;
+    }
+    syncBillingStatus('🛒 스토어 결제창을 여는 중입니다...');
+  }
+
+  window.__onBoltaengPurchaseResult = (payload) => {
+    let parsed = payload;
+    try {
+      if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+    } catch {}
+    if (!parsed || typeof parsed !== 'object') return;
+    if (parsed.ok && parsed.sku) {
+      grantPurchase(String(parsed.sku));
+      return;
+    }
+    if (parsed.code === 'cancelled') {
+      syncBillingStatus('결제를 취소했어요.');
+      return;
+    }
+    syncBillingStatus(`⚠️ 결제를 마치지 못했어요. (${parsed.message || parsed.code || 'unknown'})`, 'error');
+  };
+
+  function handleRestoreList(skus) {
+    const list = Array.isArray(skus) ? skus : [];
+    let restored = 0;
+    for (const sku of list) {
+      const before = entitlements;
+      const result = applyPurchase(before, sku);
+      if (result.granted) {
+        entitlements = result.entitlements;
+        restored += 1;
+      }
+    }
+    if (restored) {
+      entitlements = saveEntitlements(entitlements);
+      for (const sku of list) {
+        const product = productBySku(sku);
+        if (!product) continue;
+        if (product.grants.coins) econ.coins += product.grants.coins;
+        for (const id of product.grants.items || []) if (!econ.owned.includes(id)) econ.owned.push(id);
+      }
+      saveEconomy(econ);
+      syncBillingStatus(`🔄 구매 복원 완료 (${restored}건)`, 'ok');
+    } else {
+      syncBillingStatus('복원할 구매 내역이 없어요.');
+    }
+    renderShop();
+    syncRemoveAdsUi();
+  }
+
+  window.__onBoltaengRestoreResult = (payload) => {
+    let parsed = payload;
+    try {
+      if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+    } catch {}
+    handleRestoreList(parsed?.skus);
+  };
+
   function renderShop() {
     updateEconomyHud();
+    renderFixedProducts();
     if (!el.shopItemsGrid) return;
     const items = COSMETIC_ITEMS[currentShopTab] || [];
     el.shopItemsGrid.innerHTML = items.map((item) => {
@@ -916,7 +1000,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
           engine.audio.playApplause();
           renderShop();
         } else if (el.goldenOvenStatus) {
-          el.goldenOvenStatus.textContent = '🪙 코인이 부족해요! 대전 승리 또는 황금 오븐 무료 뽑기를 이용해보세요!';
+          el.goldenOvenStatus.textContent = '🪙 코인이 부족해요! 대전 승리·오늘의 오븐 보상·시즌 패스로 모을 수 있어요.';
         }
       });
     });
@@ -926,6 +1010,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     engine.audio.ensureContext();
     renderShop();
     el.shopModal?.classList.remove('hidden');
+    maybeShowInterstitial('lobby_return');
   });
   el.shopCloseBtn?.addEventListener('click', () => el.shopModal?.classList.add('hidden'));
 
@@ -938,65 +1023,144 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
   });
 
   el.goldenOvenBtn?.addEventListener('click', () => {
-    if (econ.gachaUsed >= 3) return;
-    econ.gachaUsed++;
-    const { reward, pityTriggered, verify } = drawGoldenOvenReward();
+    if (econ.gachaUsed >= DAILY_OVEN_SIZE) return;
+    const reward = claimDailyOvenReward();
     if (el.goldenOvenStatus) {
-      const pityTxt = pityTriggered ? ' 🎯 천장 발동!' : '';
-      const line = reward.type === 'item'
-        ? `🎉 황금 오븐 대박! [${reward.name}] 획득! (${reward.rarity} ${Number(reward.pct).toFixed(2)}%${pityTxt} · 스탯 0% 순수 꾸미기)`
-        : `✨ 황금 크루아상 보상! ${reward.name} 획득! (${pityTriggered ? '천장 ' : ''}코인 35.00%)`;
-      el.goldenOvenStatus.textContent = `${line} · 확률표 v${GOLDEN_OVEN_ODDS_VERSION} 검증 ${verify.ok ? 'OK' : '확인 필요'}`;
+      el.goldenOvenStatus.textContent = reward.duplicate
+        ? `🎁 ${reward.label} (오늘 ${econ.gachaUsed}/${DAILY_OVEN_SIZE}회)`
+        : `🎁 ${reward.label} 확정 지급! (오늘 ${econ.gachaUsed}/${DAILY_OVEN_SIZE}회 · 확률 없음)`;
     }
     saveEconomy(econ);
     engine.audio.playApplause();
     renderShop();
   });
 
-  // 5) 2v2 Ghost Support Bar + Post-Match 2x Rewarded Ad & Single-Player Rewind Ad
+  // 5) 2v2 Ghost Support Bar + 보상형 광고(옵트인) + 전면 광고 쿨다운 + 인앱 리뷰 훅
   el.ghostWindBtn?.addEventListener('click', () => engine.useGhostSupport('wind_shield'));
   el.ghostSugarBtn?.addEventListener('click', () => engine.useGhostSupport('sugar_boost'));
 
   let doubledThisMatch = false;
   let scoreRecordedThisMatch = false;
   let lastEarnedScore = 0;
+  let pendingRewardKind = '';
 
-  el.doubleRewardAdBtn?.addEventListener('click', () => {
-    if (doubledThisMatch) return;
-    doubledThisMatch = true;
-    const bonusScore = Math.max(200, lastEarnedScore);
-    econ.coins += 200;
-    econ.cumulativeScore += bonusScore;
-    saveEconomy(econ);
-    updateEconomyHud();
-    applySessionToProfile(loadSocialSession());
-    engine.audio.playApplause();
-    if (el.rewardAdToast) {
-      el.rewardAdToast.textContent = `🎬 2배 보상 완료! 코인 +200🪙 & 스코어 +${bonusScore.toLocaleString()}점 추가 누적 (총 ${econ.cumulativeScore.toLocaleString()}점)!`;
-      el.rewardAdToast.classList.remove('hidden');
+  function hasRewardedBridge() {
+    return typeof window.BoltaengAds?.showRewarded === 'function';
+  }
+
+  function toastReward(message) {
+    if (!el.rewardAdToast) return;
+    el.rewardAdToast.textContent = message;
+    el.rewardAdToast.classList.remove('hidden');
+  }
+
+  function rewardAvailabilityText(ctx) {
+    if (!hasRewardedBridge()) return '광고는 휴대폰에 설치한 앱에서 볼 수 있어요.';
+    if (ctx.inGrace) return '';
+    if (ctx.remainingToday <= 0) return '오늘 볼 수 있는 보상형 광고를 모두 보셨어요(내일 다시).';
+    if (ctx.cooldownLeftMs > 0) return `광고는 ${Math.ceil(ctx.cooldownLeftMs / 1000)}초 뒤에 다시 볼 수 있어요.`;
+    return '';
+  }
+
+  function requestRewardedAd(kind) {
+    if (kind === 'double' && doubledThisMatch) return;
+    if (pendingRewardKind) return;
+    const ctx = canShowRewarded(adState, { now: Date.now(), sessionStartedAt: sessionStartedAt() });
+    if (!ctx.ok) {
+      toastReward(`⏳ ${rewardAvailabilityText(ctx) || '지금은 광고를 볼 수 없어요.'}`);
+      return;
     }
-    el.doubleRewardAdBtn.disabled = true;
-    el.doubleRewardAdBtn.textContent = '✅ 2배 보상 수령 완료!';
-  });
+    if (!hasRewardedBridge()) {
+      toastReward('🎬 보상형 광고는 휴대폰에 설치한 《볼탱이 대전》 앱에서 볼 수 있어요.');
+      return;
+    }
+    pendingRewardKind = kind;
+    adState = saveAdState(recordRewarded(adState));
+    try {
+      window.BoltaengAds.showRewarded();
+      toastReward('🎬 광고를 불러오는 중입니다...');
+    } catch {
+      pendingRewardKind = '';
+      toastReward('⚠️ 광고를 열지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+  }
 
-  el.rewindAdBtn?.addEventListener('click', () => {
+  function grantRewarded(kind) {
+    if (kind === 'double') {
+      doubledThisMatch = true;
+      const bonusScore = Math.max(200, lastEarnedScore);
+      econ.coins += 200;
+      econ.cumulativeScore += bonusScore;
+      saveEconomy(econ);
+      updateEconomyHud();
+      applySessionToProfile(loadSocialSession());
+      engine.audio.playApplause();
+      toastReward(`🎬 2배 보상 완료! 코인 +200🪙 & 스코어 +${bonusScore.toLocaleString()}점 추가 누적 (총 ${econ.cumulativeScore.toLocaleString()}점)!`);
+      if (el.doubleRewardAdBtn) {
+        el.doubleRewardAdBtn.disabled = true;
+        el.doubleRewardAdBtn.textContent = '✅ 2배 보상 수령 완료!';
+      }
+      return;
+    }
+    if (kind === 'rewind') rewindOneTurn();
+  }
+
+  window.__onBoltaengRewardEarned = () => {
+    const kind = pendingRewardKind;
+    pendingRewardKind = '';
+    if (kind) grantRewarded(kind);
+  };
+
+  window.__onBoltaengRewardClosed = (earned) => {
+    if (earned === true) return;
+    pendingRewardKind = '';
+  };
+
+  el.doubleRewardAdBtn?.addEventListener('click', () => requestRewardedAd('double'));
+  el.rewindAdBtn?.addEventListener('click', () => requestRewardedAd('rewind'));
+
+  function rewindOneTurn() {
     if (engine.gameMode !== '1v1_ai') return;
     const me = engine.carts[0];
-    if (me) {
-      me.alive = true;
-      me.droppedOut = false;
-      me.hp = Math.max(45, Math.round(me.maxHp * 0.45));
-      me.y = Math.min(me.y, 460);
-      engine.phase = 'AIM';
-      engine.activeActor = me;
-      engine.turnTimerFrames = 18 * 60;
-      engine.turnTimeLeft = 18;
-      ui.gameOverModal?.classList.add('hidden');
-      engine.spawnFloatingText(me.x, me.y - 70, '⏪ 1턴 되감기 부활! 역전 찬스!', '#38BDF8', 22);
-      engine.audio.playSkillCharge();
-      engine.notifyHud();
+    if (!me) return;
+    me.alive = true;
+    me.droppedOut = false;
+    me.hp = Math.max(45, Math.round(me.maxHp * 0.45));
+    me.y = Math.min(me.y, 460);
+    engine.phase = 'AIM';
+    engine.activeActor = me;
+    engine.turnTimerFrames = 18 * 60;
+    engine.turnTimeLeft = 18;
+    ui.gameOverModal?.classList.add('hidden');
+    engine.spawnFloatingText(me.x, me.y - 70, '⏪ 1턴 되감기 부활! 역전 찬스!', '#38BDF8', 22);
+    engine.audio.playSkillCharge();
+    engine.notifyHud();
+  }
+
+  // 전면 광고 — 로비 복귀 시점에만, 3분 간격·2판 경과·보상형 직후 금지.
+  function maybeShowInterstitial(surface) {
+    const ctx = canShowInterstitial(adState, {
+      now: Date.now(),
+      surface,
+      adsRemoved: checkIsAdsRemoved(),
+      matchesSinceLast: matchesSinceInterstitial,
+    });
+    if (!ctx.ok) return false;
+    try {
+      if (typeof window.AndroidBridge?.showInterstitialAd === 'function') {
+        window.AndroidBridge.showInterstitialAd();
+      } else if (typeof window.BoltaengAds?.showInterstitial === 'function') {
+        window.BoltaengAds.showInterstitial();
+      } else {
+        return false;
+      }
+      adState = saveAdState(recordInterstitial(adState));
+      matchesSinceInterstitial = 0;
+      return true;
+    } catch {
+      return false;
     }
-  });
+  }
 
   // Sync Ghost Support Bar, Speed-Kill Cumulative Score & Rewarded Ad buttons
   const origOnHudUpdate = engine.onHudUpdate;
@@ -1018,10 +1182,14 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
         econ.coins += info.won ? 150 : 40;
         if (info.won) {
           econ.totalWins = (econ.totalWins || 0) + 1;
+          econ.winStreak = (econ.winStreak || 0) + 1;
           if (!econ.bestClearSec || info.elapsedSec < econ.bestClearSec) {
             econ.bestClearSec = info.elapsedSec;
           }
+        } else {
+          econ.winStreak = 0;
         }
+        matchesSinceInterstitial += 1;
         saveEconomy(econ);
         updateEconomyHud();
         applySessionToProfile(loadSocialSession());
@@ -1033,6 +1201,16 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
             el.scoreBreakdownText.textContent = `참여 점수 +${info.totalScore}점 누적 (총 ${econ.cumulativeScore.toLocaleString()}점)`;
           }
         }
+        // 인앱 리뷰 — 승리 직후(첫 승리·3연승·5승 단위)에만, 별점 게이팅 없음.
+        if (info.won) {
+          maybeRequestStoreReview({
+            victory: true,
+            firstWin: econ.totalWins === 1,
+            winStreak: econ.winStreak,
+            totalWins: econ.totalWins,
+          });
+        }
+        renderPassTrack();
       }
       if (el.doubleRewardAdBtn && !doubledThisMatch) {
         el.doubleRewardAdBtn.disabled = false;
@@ -1098,7 +1276,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
 
   window.visualViewport?.addEventListener('resize', syncKeyboardOpenClass);
 
-  // 7) Bottom Banner Ad + ₩2,500 Permanent Remove Ads (Native AdMob + Google Play Billing + Web Banner)
+  // 7) 하단 배너(safe area) + 확정형 광고 영구 제거 ₩4,900 (Google Play/App Store 결제)
   const ADS_REMOVED_KEY = 'boltaengi_ads_removed_v1';
   const removeAdsTopBtn = document.getElementById('removeAdsTopBtn');
   const shopRemoveAdsBox = document.getElementById('shopRemoveAdsBox');
@@ -1109,6 +1287,7 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
 
   function checkIsAdsRemoved() {
     try {
+      if (ownedKind(entitlements, 'adfree')) return true;
       if (typeof window.AndroidBridge?.isAdsRemoved === 'function' && window.AndroidBridge.isAdsRemoved()) {
         localStorage.setItem(ADS_REMOVED_KEY, '1');
         return true;
@@ -1120,13 +1299,8 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
   }
 
   function getFormattedRemoveAdsPrice() {
-    try {
-      if (typeof window.AndroidBridge?.getRemoveAdsPrice === 'function') {
-        const p = window.AndroidBridge.getRemoveAdsPrice();
-        if (p) return p;
-      }
-    } catch {}
-    return '₩2,500';
+    const product = productByKind('adfree');
+    return priceLabel(product, livePrice(product.sku));
   }
 
   function syncRemoveAdsUi() {
@@ -1134,8 +1308,8 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
     const isNativeAndroid = Boolean(window.AndroidBridge);
     const priceTxt = getFormattedRemoveAdsPrice();
 
-    // On Android, MainActivity renders the native AdMob bottom banner bar directly below WebView.
-    // On Web/Browser, show #webBottomBannerBar unless ads are removed!
+    // Android 앱에서는 네이티브 AdMob 배너 바가 WebView 아래에 따로 그려진다.
+    // 웹/브라우저에서는 #webBottomBannerBar를 safe-area 위에 띄운다.
     const showWebBanner = !isNativeAndroid && !removed;
     if (webBottomBannerBar) {
       webBottomBannerBar.classList.toggle('hidden', !showWebBanner);
@@ -1164,14 +1338,10 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
   function triggerRemoveAdsPurchase() {
     engine.audio.ensureContext();
     if (checkIsAdsRemoved()) {
-      if (el.goldenOvenStatus) el.goldenOvenStatus.textContent = '✅ 이미 배너·전면 광고 영구 제거가 적용되어 있습니다!';
+      syncBillingStatus('✅ 이미 배너·전면 광고 영구 제거가 적용되어 있습니다!', 'ok');
       return;
     }
-    if (typeof window.AndroidBridge?.purchaseRemoveAds === 'function') {
-      window.AndroidBridge.purchaseRemoveAds();
-      return;
-    }
-    window.alert('🚫 배너·전면 광고 영구 제거 (₩2,500)\nGoogle Play 스토어에서 설치한 《볼탱이 대전》 앱에서 ₩2,500 인앱 결제로 모든 배너 및 전면 광고를 영구 제거할 수 있습니다.');
+    buyFixedProduct(productByKind('adfree').sku);
   }
 
   window.__onBoltaengAdsRemoved = (removed) => {
@@ -1179,18 +1349,35 @@ export function initBakeryCommercialUi({ engine, ui, launchMatchSpec, saveUserPr
       if (removed) localStorage.setItem(ADS_REMOVED_KEY, '1');
       else localStorage.removeItem(ADS_REMOVED_KEY);
     } catch {}
+    if (removed && !ownedKind(entitlements, 'adfree')) {
+      grantPurchase(productByKind('adfree').sku);
+      return;
+    }
     syncRemoveAdsUi();
   };
 
   removeAdsTopBtn?.addEventListener('click', triggerRemoveAdsPurchase);
   shopRemoveAdsBtn?.addEventListener('click', triggerRemoveAdsPurchase);
   webBannerRemoveAdsBtn?.addEventListener('click', triggerRemoveAdsPurchase);
+  el.starterTopBtn?.addEventListener('click', () => buyFixedProduct(productByKind('starter').sku));
+  el.passTopBtn?.addEventListener('click', () => buyFixedProduct(productByKind('season_pass').sku));
   shopRestoreAdsBtn?.addEventListener('click', () => {
-    if (typeof window.AndroidBridge?.restorePurchases === 'function') {
-      window.AndroidBridge.restorePurchases();
-      if (el.goldenOvenStatus) el.goldenOvenStatus.textContent = '🔄 Google Play 구매 내역을 확인하고 있습니다...';
+    if (requestRestore()) {
+      syncBillingStatus('🔄 스토어 구매 내역을 확인하고 있습니다...');
+    } else {
+      syncBillingStatus('스토어 결제는 휴대폰에 설치한 앱에서 진행할 수 있어요.', 'error');
     }
   });
 
+  // 스토어에서 '광고 제거'만 남은 경우에도 복원 결과로 전체 상품을 맞춘다.
+  if (hasBillingBridge()) {
+    setTimeout(() => {
+      try {
+        requestRestore();
+      } catch {}
+    }, 1500);
+  }
+
   syncRemoveAdsUi();
+  renderFixedProducts();
 }

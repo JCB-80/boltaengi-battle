@@ -82,20 +82,15 @@ test('v3: mobile CSS exposes touch-action, 48px targets, spacing and bottom reac
   assert.match(html, /\.control-dock/);
 });
 
-test('v3: golden oven probability disclosure sums to 100.00% with pity and audit log', () => {
+test('v3→v4: 오늘의 오븐은 확률표 없이 확정 보상으로만 지급된다', () => {
   const src = read('src/bakeryUi.js');
-  assert.match(src, /100\.00%/);
-  assert.match(src, /toFixed\(2\)/);
-  assert.match(src, /GOLDEN_OVEN_HARD_PITY\s*=\s*10/);
-  assert.match(src, /probabilitySnapshotHash/);
-  assert.match(src, /appendOddsAuditLog/);
-  assert.match(src, /verifyDrawAgainstProbabilitySnapshot/);
-  const pct = [...src.matchAll(/\{\s*rarity:\s*'(\w+)',\s*label:[^}]*pct:\s*([\d.]+)\s*\}/g)]
-    .map((m) => Number(m[2]));
-  assert.equal(pct.length, 4);
-  const total = Math.round(pct.reduce((a, b) => a + b, 0) * 100) / 100;
-  assert.equal(total, 100);
-  assert.ok(pct.every((p) => p < 100 && Number.isInteger(Math.round(p * 100))));
+  assert.match(src, /dailyOvenPlan/);
+  assert.match(src, /DAILY_OVEN_SIZE = 3/);
+  assert.match(src, /확률·뽑기 없음/);
+  assert.equal(/GOLDEN_OVEN_RARITY_ODDS|probabilitySnapshotHash|appendOddsAuditLog/.test(src), false);
+  const html = read('index.html');
+  assert.equal(/확률 공개표/.test(html), false);
+  assert.match(html, /확정 보상/);
 });
 
 test('v3: haptics stay transient (<=20ms) and avoid createOneShot in web sources', () => {
