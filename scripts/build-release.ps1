@@ -7,7 +7,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repo
 
 # Update AndroidManifest.xml versionCode & versionName
-$manifestPath = Join-Path $repo 'android-app\AndroidManifest.xml'
+$manifestPath = Join-Path $repo 'android\app\src\main\AndroidManifest.xml'
 $manifestXml = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8
 $manifestXml = $manifestXml -replace 'android:versionCode="\d+"', ('android:versionCode="' + $VersionCode + '"')
 $manifestXml = $manifestXml -replace 'android:versionName="[^"]+"', ('android:versionName="' + $VersionName + '"')
@@ -41,10 +41,10 @@ foreach ($name in @('index.html', 'privacy.html')) {
 }
 
 Write-Host "[1/6] Compiling resources & Java sources..."
-& $aapt2 compile --dir (Join-Path $repo 'android-app\res') -o (Join-Path $work 'res.zip')
+& $aapt2 compile --dir (Join-Path $repo 'android\app\src\main\res') -o (Join-Path $work 'res.zip')
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
-& javac -encoding UTF-8 -source 8 -target 8 -classpath $androidJar -d $classes (Join-Path $repo 'android-app\src\com\boltaengi\battle\MainActivity.java')
+& javac -encoding UTF-8 -source 8 -target 8 -classpath $androidJar -d $classes (Join-Path $repo 'android\app\src\main\java\com\boltaengi\battle\MainActivity.java')
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
 $classFiles = @(Get-ChildItem -LiteralPath $classes -Filter '*.class' -Recurse | ForEach-Object { $_.FullName })

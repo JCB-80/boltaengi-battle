@@ -1,9 +1,9 @@
 // 말랑포포: 폭신폭신 공성전 — 메인 엔트리 및 입력·UI 바인딩
 import { CHARACTERS, CHARACTER_LIST, SHELLS, SKILL_MODES, WORLD } from './config.js?v=27';
 import { drawSpiritAvatar, drawPetMagnifierFrame } from './renderer.js?v=41';
-import { GameRenderer3D } from './renderer3d.js?v=16';
+import { GameRenderer3D } from './renderer3d.js?v=17';
 import { GameEngine } from './gameEngine.js?v=51';
-import { initBakeryCommercialUi } from './bakeryUi.js?v=13';
+import { initBakeryCommercialUi } from './bakeryUi.js?v=14';
 import { hapticTick } from './haptics.js';
 import { initStoryHooks, showOpeningHook } from './storyHooks.js';
 import {
@@ -24,6 +24,7 @@ import {
 import { OnlineBattleClient } from './onlineAdapter.js?v=3';
 import { initVerifiedRankingUi } from './verifiedRankingUi.js?v=4';
 import { initRoomVoice } from './roomVoice.js?v=1';
+import { initModel3dUi } from './model3dGallery.js?v=1';
 
 const canvas = document.getElementById('gameCanvas');
 const renderer = new GameRenderer3D(canvas);
@@ -2500,6 +2501,9 @@ for (const tab of ui.genderTabs) {
 
 renderLobbyCharGrid();
 updateSelectedCharBanner(CHARACTERS[ui.charSelect.value]);
+
+// 3D(.glb) 캐릭터 모델 토글·도감 — 로비에서 13종을 직접 돌려 볼 수 있다.
+initModel3dUi(renderer);
 
 // Phase 2/3 상용 UI 초기화 (4대 소셜 원클릭 로그인 · 3카드 다이어트 로비 · 실시간 서버 친구초대 · 누적 랭커 · Non-P2W 코스메틱 상점)
 initBakeryCommercialUi({

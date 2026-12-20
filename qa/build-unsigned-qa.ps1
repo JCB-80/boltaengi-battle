@@ -20,11 +20,11 @@ foreach ($name in @('src', 'styles', 'assets', 'vendor')) {
 foreach ($name in @('index.html', 'privacy.html')) {
   Copy-Item -LiteralPath (Join-Path $repo $name) -Destination (Join-Path $web $name)
 }
-& $aapt2 compile --dir (Join-Path $repo 'android-app\res') -o (Join-Path $out 'resources.zip')
+& $aapt2 compile --dir (Join-Path $repo 'android\app\src\main\res') -o (Join-Path $out 'resources.zip')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& $aapt2 link -I $androidJar --manifest (Join-Path $repo 'android-app\AndroidManifest.xml') -A (Join-Path $out 'assets') -o (Join-Path $out 'unaligned.apk') (Join-Path $out 'resources.zip')
+& $aapt2 link -I $androidJar --manifest (Join-Path $repo 'android\app\src\main\AndroidManifest.xml') -A (Join-Path $out 'assets') -o (Join-Path $out 'unaligned.apk') (Join-Path $out 'resources.zip')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& javac -encoding UTF-8 -source 8 -target 8 -classpath $androidJar -d $classes (Join-Path $repo 'android-app\src\com\boltaengi\battle\MainActivity.java')
+& javac -encoding UTF-8 -source 8 -target 8 -classpath $androidJar -d $classes (Join-Path $repo 'android\app\src\main\java\com\boltaengi\battle\MainActivity.java')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $classFiles = @(Get-ChildItem -LiteralPath $classes -Filter '*.class' -Recurse | ForEach-Object { $_.FullName })
 & $d8 --min-api 24 --lib $androidJar --output $dex @classFiles
